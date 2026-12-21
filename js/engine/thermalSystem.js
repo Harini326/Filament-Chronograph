@@ -25,6 +25,29 @@ export function classifyHeatLevel(heat, thresholds = THERMAL_LIMITS) {
   return THERMAL_LEVELS.NORMAL;
 }
 
+export function computeNodeZoneEffect(node, zones = []) {
+  if (!node || !Array.isArray(zones) || zones.length === 0) {
+    return { rateDelta: 0, zoneId: null, zoneType: "neutral", zoneLabel: null };
+  }
+  let rateDelta = 0;
+  let zoneId = null;
+  let zoneType = "neutral";
+  let zoneLabel = null;
+
+  for (const z of zones) {
+    const dx = node.x - z.x;
+    const dy = node.y - z.y;
+    const r = Number(z.radius ?? 56);
+    if (dx * dx + dy * dy <= r * r) {
+      rateDelta += Number(z.rateDelta ?? 0);
+      zoneId = z.id ?? null;
+      zoneType = z.type ?? "neutral";
+      zoneLabel = z.label ?? null;
+    }
+  }
+  return { rateDelta, zoneId, zoneType, zoneLabel };
+}
+
 export function createThermalSystem(options = {}) {
   const thresholds = {
     min: options.min ?? THERMAL_LIMITS.min,
@@ -123,6 +146,13 @@ export function createThermalSystem(options = {}) {
         } else {
           // Background unsynced nodes warm gently minus minor ambient dissipation
           rate = Math.max(0, heatRate - idleCoolRate) * heatMultiplier;
+        }
+
+        // Optional strategic zone effect (cooling vents / heat emitters)
+        const zoneFx = computeNodeZoneEffect(node, context.zones);
+        node.zoneStatus = zoneFx.zoneType;
+        if (active && !node.synced && zoneFx.rateDelta !== 0) {
+          rate += zoneFx.rateDelta;
         }
 
         // Optional proximity heat bonus passed by callers for Level 2 hazards

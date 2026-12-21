@@ -132,7 +132,7 @@ export function normalizeLevel(level) {
     zones: Array.isArray(level.zones) ? level.zones.map((z) => ({ ...z })) : [],
     nodes: level.nodes.map((n) => ({ ...n })),
     connections: (level.connections ?? []).map((c) => ({ ...c })),
-    guides: Array.isArray(level.guides) ? level.guides.map((g) => ({ ...g })) : [],
+    guides: Array.isArray(level.guides) ? level.guides.map((g) => String(g)) : [],
     medalThresholds: {
       silver: level.medalThresholds?.silver ?? 500,
       gold: level.medalThresholds?.gold ?? 850,

@@ -22,6 +22,7 @@ import { renderChronograph } from "./entities/chronograph.js";
 import {
   createRelaySystem,
   renderConduits,
+  renderLabZones,
   renderRelayNodes,
 } from "./entities/relayNodes.js";
 import { LEVEL_1 } from "./levels/level1.js";
@@ -82,6 +83,9 @@ function renderEngineFrame(
     pulse: clock.pulse,
     heat: thermSnap.maxCurrentHeat / 100,
   });
+
+  // Phase 12 strategic thermal/cooling lab zones
+  renderLabZones(ctx, currentLevel.zones, t);
 
   // Phase 7 animated conduits linking relay nodes to the master chronograph
   renderConduits(ctx, relaySystem, clock);
@@ -307,8 +311,43 @@ function bootstrap() {
   }
 
   const input = createInputManager(canvas, {
+    onPointerDown(ev) {
+      if (state.mode !== GAME_STATES.PLAYING) return;
+      if (currentLevel.repositioning.enabled) {
+        const res = relaySystem.startDrag(ev.x, ev.y);
+        if (!res.ok && res.reason === "FIXED_NODE" && res.nodeId) {
+          lastNotice = {
+            text: `${res.nodeId}: ANCHORED RELAY — DRAG MOVABLE ✥ NODES`,
+            color: PALETTE.brassBright,
+            expiresAt: beatClock.getSnapshot().elapsed + 1.8,
+          };
+        }
+      }
+    },
     onPointerMove(ev) {
-      relaySystem.updateHover(ev.x, ev.y);
+      if (relaySystem.getDraggingId()) {
+        relaySystem.dragTo(ev.x, ev.y);
+      } else {
+        relaySystem.updateHover(ev.x, ev.y);
+      }
+    },
+    onPointerUp() {
+      const done = relaySystem.endDrag();
+      if (done.ok && done.moved) {
+        const movedNode = relaySystem.getNode(done.nodeId);
+        if (movedNode) {
+          const inCool = currentLevel.zones.some(
+            (z) => z.type === "cooling" && Math.hypot(movedNode.x - z.x, movedNode.y - z.y) <= z.radius
+          );
+          feedbackEffects.spawnCallout(
+            movedNode.x,
+            movedNode.y - movedNode.radius - 14,
+            inCool ? "COOLING ACTIVE" : "REPOSITIONED",
+            inCool ? PALETTE.cyanGlow : PALETTE.amberGlow,
+            1.1
+          );
+        }
+      }
     },
     onClick(ev) {
       if (state.mode !== GAME_STATES.PLAYING) return;
@@ -364,6 +403,7 @@ function bootstrap() {
         const thermSnap = thermalSystem.update(relaySystem.nodes, dt, {
           active: state.mode === GAME_STATES.PLAYING,
           selectedId: relaySystem.getSelectedId(),
+          zones: currentLevel.zones,
         });
         state.session.peakHeat = thermSnap.peakHeat;
         if (state.mode === GAME_STATES.PLAYING && thermSnap.meltdown) {

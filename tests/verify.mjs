@@ -52,6 +52,7 @@ import {
 import {
   THERMAL_LEVELS,
   classifyHeatLevel,
+  computeNodeZoneEffect,
   createThermalSystem,
 } from "../js/engine/thermalSystem.js";
 import { LEVEL_1 } from "../js/levels/level1.js";
@@ -649,6 +650,8 @@ test("level schema validates configurations and Level 1 is solvable and resettab
   assert.equal(norm.id, 1);
   assert.equal(norm.nodes.length, 3);
   assert.ok(norm.guides.length >= 3);
+  assert.equal(typeof norm.guides[0], "string");
+  assert.ok(norm.guides[0].includes("STEP 1/3"));
   assert.ok(norm.nodes.some((n) => n.draggable));
 
   const bad = validateLevel({ id: -1, name: "", bpm: 0, moveBudget: 0, nodes: [] });
@@ -675,4 +678,42 @@ test("level schema validates configurations and Level 1 is solvable and resettab
   assert.equal(sys.nodes.every((n) => !n.synced), true);
 });
 
-console.log(`\nALL ${passed} PHASE 11 TESTS PASSED`);
+// 14. Strategic relay repositioning (Phase 12)
+test("repositioning enforces draggable flag, bounds, overlap rejection, cooling zones, and conduit updates", () => {
+  const sys = createRelaySystem(LEVEL_1);
+  const nodeC = sys.getNode("RELAY-C");
+  const startX = nodeC.x;
+  const startY = nodeC.y;
+
+  // Fixed node cannot be dragged
+  const fixedRes = sys.repositionNode("RELAY-A", 400, 300);
+  assert.equal(fixedRes.ok, false);
+  assert.equal(fixedRes.reason, "FIXED_NODE");
+
+  // Moving draggable RELAY-C onto master chronograph is rejected
+  const masterHit = sys.repositionNode("RELAY-C", 640, 347);
+  assert.equal(masterHit.ok, false);
+  assert.equal(masterHit.reason, "MASTER_COLLISION");
+
+  // Moving draggable RELAY-C onto RELAY-A is rejected
+  const overlap = sys.repositionNode("RELAY-C", 286, 266);
+  assert.equal(overlap.ok, false);
+  assert.equal(overlap.reason, "NODE_OVERLAP");
+
+  // Moving RELAY-C far past bounds clamps safely inside playfield and updates conduit endpoint
+  const moved = sys.repositionNode("RELAY-C", 992, 232);
+  assert.equal(moved.ok, true);
+  assert.equal(sys.resolveEndpoint("RELAY-C").y, 232);
+
+  // Cooling zone provides negative heat rate delta when node is inside CRYO VENT
+  const zoneFx = computeNodeZoneEffect(nodeC, LEVEL_1.zones);
+  assert.equal(zoneFx.zoneType, "cooling");
+  assert.ok(zoneFx.rateDelta < 0);
+
+  // Reset restores original position
+  sys.resetNodes();
+  assert.equal(nodeC.x, startX);
+  assert.equal(nodeC.y, startY);
+});
+
+console.log(`\nALL ${passed} PHASE 12 TESTS PASSED`);

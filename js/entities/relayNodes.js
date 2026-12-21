@@ -5,8 +5,13 @@
  */
 
 import { PALETTE, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from "../core/constants.js";
-import { pickTopCircle } from "../core/geometry.js";
+import {
+  circlesOverlap,
+  clampToBounds,
+  pickTopCircle,
+} from "../core/geometry.js";
 import { wrapPhase } from "../engine/beatClock.js";
+import { MASTER_EXCLUSION, PLAYFIELD_BOUNDS } from "../levels/levelSchema.js";
 import { computeWindowArc, phaseToAngle } from "./chronograph.js";
 
 export const NODE_STATES = Object.freeze({
@@ -145,6 +150,30 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
   );
   let selectedId = nodes[0]?.id ?? null;
   let hoveredId = null;
+  let draggingId = null;
+  let dragStartPos = null;
+  let dragOffset = { x: 0, y: 0 };
+  let dragBlocked = false;
+
+  function canPlaceNode(node, x, y, bounds = PLAYFIELD_BOUNDS) {
+    const clamped = clampToBounds(x, y, bounds, node.radius);
+    const candidate = { x: clamped.x, y: clamped.y, radius: node.radius };
+
+    // Prevent overlapping the master chronograph dial
+    if (circlesOverlap(candidate, MASTER_EXCLUSION, 14)) {
+      return { ok: false, reason: "MASTER_COLLISION", x: clamped.x, y: clamped.y };
+    }
+
+    // Prevent overlapping any other relay node
+    for (const other of nodes) {
+      if (other.id === node.id) continue;
+      if (circlesOverlap(candidate, other, 18)) {
+        return { ok: false, reason: "NODE_OVERLAP", x: clamped.x, y: clamped.y };
+      }
+    }
+
+    return { ok: true, reason: null, x: clamped.x, y: clamped.y };
+  }
 
   function resolveEndpoint(id) {
     if (id === "MASTER") return masterAnchor;
@@ -238,12 +267,66 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
 
     getHoveredId: () => hoveredId,
     getSelectedId: () => selectedId,
+    getDraggingId: () => draggingId,
+    isDragBlocked: () => dragBlocked,
+
+    repositionNode(id, targetX, targetY, bounds = PLAYFIELD_BOUNDS) {
+      const node = nodes.find((n) => n.id === id);
+      if (!node) return { ok: false, reason: "NO_NODE" };
+      if (!node.draggable) return { ok: false, reason: "FIXED_NODE" };
+      if (node.synced) return { ok: false, reason: "NODE_LOCKED" };
+
+      const check = canPlaceNode(node, targetX, targetY, bounds);
+      if (!check.ok) {
+        dragBlocked = true;
+        return check;
+      }
+      dragBlocked = false;
+      node.x = check.x;
+      node.y = check.y;
+      return { ok: true, reason: null, x: node.x, y: node.y, nodeId: node.id };
+    },
+
+    startDrag(px, py) {
+      const hit = pickTopCircle(px, py, nodes);
+      if (!hit) return { ok: false, reason: "NO_HIT" };
+      selectedId = hit.id;
+      refreshStates();
+      if (!hit.draggable) return { ok: false, reason: "FIXED_NODE", nodeId: hit.id };
+      if (hit.synced) return { ok: false, reason: "NODE_LOCKED", nodeId: hit.id };
+
+      draggingId = hit.id;
+      dragStartPos = { x: hit.x, y: hit.y };
+      dragOffset = { x: hit.x - px, y: hit.y - py };
+      dragBlocked = false;
+      return { ok: true, nodeId: hit.id };
+    },
+
+    dragTo(px, py, bounds = PLAYFIELD_BOUNDS) {
+      if (!draggingId) return { ok: false, reason: "NOT_DRAGGING" };
+      return this.repositionNode(draggingId, px + dragOffset.x, py + dragOffset.y, bounds);
+    },
+
+    endDrag() {
+      if (!draggingId) return { ok: false, moved: false };
+      const node = nodes.find((n) => n.id === draggingId);
+      const id = draggingId;
+      const start = dragStartPos;
+      const moved = Boolean(
+        node && start && Math.hypot(node.x - start.x, node.y - start.y) >= 8
+      );
+      draggingId = null;
+      dragStartPos = null;
+      dragBlocked = false;
+      return { ok: true, nodeId: id, moved, x: node?.x ?? 0, y: node?.y ?? 0 };
+    },
 
     resetNodes() {
       for (const node of nodes) {
         const init = initialState.get(node.id);
         node.synced = false;
         node.heat = 0;
+        node.zoneStatus = "neutral";
         if (init) {
           node.x = init.x;
           node.y = init.y;
@@ -251,6 +334,9 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
         }
         node.currentPhase = node.phaseOffset;
       }
+      draggingId = null;
+      dragStartPos = null;
+      dragBlocked = false;
       selectedId = nodes[0]?.id ?? null;
       refreshStates();
     },
@@ -356,31 +442,102 @@ export function renderConduits(ctx, system, clockSnapshot) {
   ctx.restore();
 }
 
+export function renderLabZones(ctx, zones = [], time = 0) {
+  if (!Array.isArray(zones) || zones.length === 0) return;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3.1);
+
+  ctx.save();
+  for (const z of zones) {
+    const isCooling = z.type === "cooling";
+    const rgb = isCooling ? "56, 232, 255" : "255, 84, 56";
+    const color = isCooling ? PALETTE.cyanGlow : PALETTE.heatDanger;
+    const r = Number(z.radius ?? 60);
+
+    const grad = ctx.createRadialGradient(z.x, z.y, 8, z.x, z.y, r);
+    grad.addColorStop(0, `rgba(${rgb}, ${(0.18 + pulse * 0.08).toFixed(3)})`);
+    grad.addColorStop(0.75, `rgba(${rgb}, 0.07)`);
+    grad.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(z.x, z.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(z.x, z.y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${rgb}, ${(0.42 + pulse * 0.25).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = '700 9px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = color;
+    ctx.fillText(z.label ?? (isCooling ? "CRYO VENT" : "HEAT ZONE"), z.x, z.y - r + 13);
+    ctx.font = '600 8px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = "rgba(220, 240, 255, 0.72)";
+    ctx.fillText(isCooling ? "COOLING PAD" : "THERMAL HAZARD", z.x, z.y + r - 12);
+  }
+  ctx.restore();
+}
+
 export function renderRelayNodes(ctx, system, clockSnapshot) {
   const pulse = clockSnapshot?.pulse ?? 0;
   const selectedId = system.getSelectedId();
   const hoveredId = system.getHoveredId();
+  const draggingId = system.getDraggingId?.() ?? null;
+  const dragBlocked = system.isDragBlocked?.() ?? false;
 
   ctx.save();
   for (const node of system.nodes) {
     const isSelected = node.id === selectedId;
     const isHovered = node.id === hoveredId;
+    const isDragging = node.id === draggingId;
     const r = node.radius;
 
-    // Selection / hover outer halo ring
-    if (isSelected || isHovered) {
+    // Selection / hover / drag outer halo ring
+    if (isSelected || isHovered || isDragging) {
+      const ringColor = isDragging && dragBlocked
+        ? PALETTE.heatDanger
+        : isDragging
+          ? PALETTE.cyanCore
+          : isSelected
+            ? PALETTE.amberGlow
+            : "rgba(56, 232, 255, 0.72)";
       ctx.beginPath();
-      ctx.arc(node.x, node.y, r + 11, 0, Math.PI * 2);
-      ctx.strokeStyle = isSelected
-        ? PALETTE.amberGlow
-        : "rgba(56, 232, 255, 0.72)";
-      ctx.lineWidth = isSelected ? 2.2 : 1.6;
-      ctx.setLineDash(isSelected ? [] : [5, 5]);
-      ctx.shadowColor = isSelected ? PALETTE.amberGlow : PALETTE.cyanGlow;
-      ctx.shadowBlur = 12;
+      ctx.arc(node.x, node.y, r + (isDragging ? 14 : 11), 0, Math.PI * 2);
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = isDragging ? 2.8 : isSelected ? 2.2 : 1.6;
+      ctx.setLineDash(isSelected || isDragging ? [] : [5, 5]);
+      ctx.shadowColor = ringColor;
+      ctx.shadowBlur = isDragging ? 18 : 12;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.shadowBlur = 0;
+    }
+
+    // Visual distinction: movable rail grip ticks vs fixed brass anchor bolts
+    if (node.draggable && !node.synced) {
+      ctx.fillStyle = node.zoneStatus === "cooling" ? PALETTE.cyanGlow : "rgba(56, 232, 255, 0.75)";
+      const d = r + 7;
+      for (const [dx, dy] of [[0, -d], [d, 0], [0, d], [-d, 0]]) {
+        ctx.beginPath();
+        ctx.moveTo(node.x + dx, node.y + dy - 4);
+        ctx.lineTo(node.x + dx + 4, node.y + dy);
+        ctx.lineTo(node.x + dx, node.y + dy + 4);
+        ctx.lineTo(node.x + dx - 4, node.y + dy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (!node.draggable) {
+      const d = (r + 4) * 0.72;
+      ctx.fillStyle = PALETTE.brassBright;
+      for (const [bx, by] of [[-d, -d], [d, -d], [d, d], [-d, d]]) {
+        ctx.beginPath();
+        ctx.arc(node.x + bx, node.y + by, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Brass mounting socket base
@@ -495,7 +652,9 @@ export function renderRelayNodes(ctx, system, clockSnapshot) {
       ? `${node.id} ✓`
       : isCritical
         ? `${node.id} CRIT`
-        : `${node.id}`;
+        : node.draggable
+          ? `${node.id} ✥`
+          : `${node.id}`;
     ctx.fillStyle = node.synced
       ? PALETTE.syncOk
       : isCritical
