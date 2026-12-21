@@ -4,6 +4,7 @@
  * rAF loop, and DPR-aware 1280×720 responsive canvas scaling.
  */
 
+import { createAudioEngine } from "./audio/audioEngine.js";
 import {
   APP_META,
   GAME_STATES,
@@ -201,6 +202,7 @@ function bootstrap() {
   }
 
   const state = createGameState(GAME_STATES.MENU);
+  const audio = createAudioEngine({ muted: state.muted });
   const progress = createProgressStore();
   const backdrop = createLabBackdrop();
   let currentLevel = normalizeLevel(LEVEL_1);
@@ -247,12 +249,15 @@ function bootstrap() {
     beatClock.setPaused(paused);
     thermalSystem.setPaused(paused);
     if (to === GAME_STATES.WIN) {
+      audio.playWin();
       progress.recordWin(
         currentLevel,
         syncEngine.getSnapshot(relaySystem.nodes),
         thermalSystem.getSnapshot(relaySystem.nodes),
         state.session.elapsed
       );
+    } else if (to === GAME_STATES.LOSE) {
+      audio.playLose();
     }
     syncUi();
   });
@@ -298,7 +303,7 @@ function bootstrap() {
     onOpenMenu: () => state.transition(GAME_STATES.MENU),
     onRefresh: () => syncUi(),
     onToggleMute: () => {
-      state.muted = !state.muted;
+      state.muted = audio.toggleMute();
       syncUi();
     },
   });
@@ -315,6 +320,7 @@ function bootstrap() {
           color: PALETTE.heatDanger,
           expiresAt: beatClock.getSnapshot().elapsed + 2.4,
         };
+        audio.playOverheat();
         feedbackEffects.spawnCallout(node.x, node.y - node.radius - 14, "OVERHEAT LOCK", PALETTE.heatDanger);
         feedbackEffects.spawnRing(node.x, node.y, PALETTE.heatDanger, node.radius, node.radius + 36, 0.45);
       }
@@ -323,6 +329,7 @@ function bootstrap() {
 
     const result = syncEngine.attemptSync(node, beatClock.getSnapshot(), relaySystem.nodes);
     if (!result.ok) return;
+    audio.playSync(result.label);
 
     thermalSystem.applySyncOutcome(node, result);
     const snap = syncEngine.getSnapshot(relaySystem.nodes);
@@ -365,6 +372,7 @@ function bootstrap() {
 
   const input = createInputManager(canvas, {
     onPointerDown(ev) {
+      audio.unlock();
       if (state.mode !== GAME_STATES.PLAYING) return;
       if (currentLevel.repositioning.enabled) {
         const repoGate = syncEngine.canReposition();
@@ -413,6 +421,7 @@ function bootstrap() {
           const inHeat = currentLevel.zones.some(
             (z) => z.type === "heat" && Math.hypot(movedNode.x - z.x, movedNode.y - z.y) <= z.radius
           );
+          audio.playPlace(inCool);
           const repoTag =
             repoRes.ok && repoRes.repositionsLeft !== null
               ? ` (${repoRes.repositionsLeft} LEFT)`
@@ -442,11 +451,16 @@ function bootstrap() {
         triggerSync();
       } else {
         relaySystem.selectById(hit.id);
+        audio.playSelect();
       }
     },
     onAction(action) {
+      audio.unlock();
       if (action === "debug") {
         state.toggleDebug();
+      } else if (action === "mute") {
+        state.muted = audio.toggleMute();
+        syncUi();
       } else if (action === "restart") {
         if (state.mode === GAME_STATES.PLAYING || state.mode === GAME_STATES.PAUSED || state.mode === GAME_STATES.WIN || state.mode === GAME_STATES.LOSE) {
           restartRound();
@@ -490,7 +504,10 @@ function bootstrap() {
       if (state.mode !== GAME_STATES.PAUSED) {
         state.runtime.elapsedTotal += dt;
         state.runtime.frameCount += 1;
-        beatClock.update(dt);
+        const beatRes = beatClock.update(dt);
+        if (state.mode === GAME_STATES.PLAYING && beatRes.crossedBeat) {
+          audio.playBeatTick(beatRes.beatIndex % currentLevel.beatsPerMeasure === 0);
+        }
         const thermSnap = thermalSystem.update(relaySystem.nodes, dt, {
           active: state.mode === GAME_STATES.PLAYING,
           selectedId: relaySystem.getSelectedId(),
@@ -526,6 +543,7 @@ function bootstrap() {
   window.addEventListener("beforeunload", () => {
     canvas.removeEventListener("wheel", handleWheel);
     input.destroy();
+    audio.destroy();
   }, { once: true });
 
   renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
@@ -555,6 +573,7 @@ function bootstrap() {
     levels: LEVELS,
     progress,
     ui,
+    audio,
     triggerSync,
     restartRound,
     getSnapshot: () => ({

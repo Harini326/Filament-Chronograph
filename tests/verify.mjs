@@ -5,6 +5,7 @@
  */
 
 import assert from "node:assert/strict";
+import { createAudioEngine } from "../js/audio/audioEngine.js";
 import {
   APP_META,
   DEFAULT_TIMING_WINDOWS,
@@ -788,4 +789,17 @@ test("progress store calculates medals and persists best results safely", () => 
   assert.equal(store.getLevelProgress(1).completed, false);
 });
 
-console.log(`\nALL ${passed} PHASE 14 TESTS PASSED`);
+// 17. Procedural audio engine fallback & mute control (Phase 16)
+test("audio engine degrades safely without AudioContext and toggles mute cleanly", () => {
+  const audio = createAudioEngine({ muted: false, volume: 0.4 });
+  assert.equal(audio.isMuted(), false);
+  assert.equal(audio.toggleMute(), true);
+  assert.equal(audio.playSync("PERFECT"), false);
+  assert.equal(audio.toggleMute(), false);
+  assert.equal(audio.setVolume(2), 1);
+  assert.doesNotThrow(() => audio.playWin());
+  assert.doesNotThrow(() => audio.playLose());
+  assert.doesNotThrow(() => audio.destroy());
+});
+
+console.log(`\nALL ${passed} PHASE 16 TESTS PASSED`);
