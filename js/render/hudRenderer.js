@@ -312,3 +312,30 @@ export function renderSportsHud(ctx, { syncSnap, thermalSnap, stateMode, clockEl
 
   ctx.restore();
 }
+
+export function renderGuideBanner(ctx, level, syncedCount, totalNodes, showGuides = true) {
+  if (!showGuides || !level?.guides?.length) return;
+  const stepIndex = Math.min(level.guides.length - 1, syncedCount);
+  const text = syncedCount >= totalNodes ? "LAB-01 COMPLETE — ALL RELAYS LOCKED" : level.guides[stepIndex];
+
+  ctx.save();
+  const w = 780;
+  const h = 28;
+  const x = (VIRTUAL_WIDTH - w) * 0.5;
+  const y = 86;
+
+  ctx.fillStyle = "rgba(10, 18, 28, 0.8)";
+  ctx.strokeStyle = "rgba(56, 232, 255, 0.34)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
+  ctx.fillStyle = PALETTE.cyanCore;
+  ctx.fillText(text, VIRTUAL_WIDTH * 0.5, y + h * 0.5);
+  ctx.restore();
+}

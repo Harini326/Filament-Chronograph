@@ -54,6 +54,8 @@ import {
   classifyHeatLevel,
   createThermalSystem,
 } from "../js/engine/thermalSystem.js";
+import { LEVEL_1 } from "../js/levels/level1.js";
+import { normalizeLevel, validateLevel } from "../js/levels/levelSchema.js";
 import {
   createFeedbackEffects,
   formatFeedbackBanner,
@@ -639,4 +641,38 @@ test("HUD formatters and animated feedback effects behave deterministically", ()
   assert.deepEqual(fx.getCounts(), { callouts: 0, rings: 0 });
 });
 
-console.log(`\nALL ${passed} PHASE 10 TESTS PASSED`);
+// 13. Level schema & Level 1 starter (Phase 11)
+test("level schema validates configurations and Level 1 is solvable and resettable", () => {
+  const valid = validateLevel(LEVEL_1);
+  assert.equal(valid.valid, true, valid.errors.join(", "));
+  const norm = normalizeLevel(LEVEL_1);
+  assert.equal(norm.id, 1);
+  assert.equal(norm.nodes.length, 3);
+  assert.ok(norm.guides.length >= 3);
+  assert.ok(norm.nodes.some((n) => n.draggable));
+
+  const bad = validateLevel({ id: -1, name: "", bpm: 0, moveBudget: 0, nodes: [] });
+  assert.equal(bad.valid, false);
+  assert.ok(bad.errors.length >= 4);
+
+  // Confirm Level 1 can be won cleanly via syncEngine
+  const sys = createRelaySystem(norm);
+  const engine = createSyncEngine({
+    moveBudget: norm.moveBudget,
+    exactWindow: norm.timingWindows.exact,
+    goodWindow: norm.timingWindows.good,
+  });
+  for (const node of sys.nodes) {
+    const res = engine.attemptSync(
+      node,
+      { phase: node.targetPhase - node.phaseOffset, beatInterval: 60 / norm.bpm, elapsed: 1 },
+      sys.nodes
+    );
+    assert.equal(res.label, SYNC_LABELS.PERFECT);
+  }
+  assert.equal(engine.getSnapshot(sys.nodes).status, ROUND_STATUS.WON);
+  sys.resetNodes();
+  assert.equal(sys.nodes.every((n) => !n.synced), true);
+});
+
+console.log(`\nALL ${passed} PHASE 11 TESTS PASSED`);

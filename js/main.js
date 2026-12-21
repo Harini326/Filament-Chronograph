@@ -24,14 +24,16 @@ import {
   renderConduits,
   renderRelayNodes,
 } from "./entities/relayNodes.js";
+import { LEVEL_1 } from "./levels/level1.js";
+import { normalizeLevel } from "./levels/levelSchema.js";
 import {
   createFeedbackEffects,
+  renderGuideBanner,
   renderSportsHud,
 } from "./render/hudRenderer.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
 
 const PHASE_NUDGE_STEP = 0.05;
-const DEFAULT_MOVE_BUDGET = 5;
 
 function configureCanvas(canvas, ctx, state) {
   const metrics = computeDprMetrics(window.devicePixelRatio || 1);
@@ -61,7 +63,8 @@ function renderEngineFrame(
   syncEngine,
   thermalSystem,
   feedbackEffects,
-  lastNotice
+  lastNotice,
+  currentLevel
 ) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
@@ -89,6 +92,8 @@ function renderEngineFrame(
     cy: cy + 16,
     radius: 170,
     targetPhase: selectedNode ? selectedNode.targetPhase : 0,
+    exactWindow: currentLevel.timingWindows.exact,
+    goodWindow: currentLevel.timingWindows.good,
     label: selectedNode ? `TARGET: ${selectedNode.id}` : "MASTER CHRONOGRAPH",
   });
 
@@ -98,17 +103,17 @@ function renderEngineFrame(
   // Phase 10 lightweight animated callouts and pulse rings
   feedbackEffects.render(ctx);
 
-  // Compact title line above dial
+  // Level 1 guided instruction banner
+  renderGuideBanner(ctx, currentLevel, syncSnap.syncedCount, syncSnap.totalNodes, state.mode === GAME_STATES.PLAYING);
+
+  // Compact footer controls legend
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
-  ctx.fillStyle = PALETTE.cyanGlow;
-  ctx.fillText(`${APP_META.id}  •  ${APP_META.title.toUpperCase()}  •  v${APP_META.version}`, cx, 114);
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Click / 1–3 / Tab: select  •  ←/→ or Wheel: adjust phase  •  Space / Enter / Click selected: SYNC  •  R: restart",
+    `${currentLevel.code} ${currentLevel.name.toUpperCase()}  •  Click / 1–3 / Tab: select  •  ←/→: phase  •  Space / Click selected: SYNC  •  R: restart`,
     cx,
     h - 27
   );
@@ -190,14 +195,27 @@ function bootstrap() {
 
   const state = createGameState(GAME_STATES.PLAYING);
   const backdrop = createLabBackdrop();
-  const beatClock = createBeatClock({ bpm: 84, beatsPerMeasure: 4 });
-  const relaySystem = createRelaySystem();
-  const syncEngine = createSyncEngine({ moveBudget: DEFAULT_MOVE_BUDGET, enforceThermal: true });
-  const thermalSystem = createThermalSystem({ heatRate: 1.6, selectedHeatBonus: 1.4, missHeatSpike: 24 });
+  let currentLevel = normalizeLevel(LEVEL_1);
+  const beatClock = createBeatClock({
+    bpm: currentLevel.bpm,
+    beatsPerMeasure: currentLevel.beatsPerMeasure,
+    exactWindow: currentLevel.timingWindows.exact,
+    goodWindow: currentLevel.timingWindows.good,
+  });
+  let relaySystem = createRelaySystem(currentLevel);
+  let syncEngine = createSyncEngine({
+    moveBudget: currentLevel.moveBudget,
+    exactWindow: currentLevel.timingWindows.exact,
+    goodWindow: currentLevel.timingWindows.good,
+    enforceThermal: true,
+    criticalHeat: currentLevel.thermal.critical,
+  });
+  let thermalSystem = createThermalSystem(currentLevel.thermal);
   const feedbackEffects = createFeedbackEffects();
   let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
 
+  state.session.levelId = currentLevel.id;
   syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
 
   state.subscribe(({ to }) => {
@@ -206,16 +224,27 @@ function bootstrap() {
     thermalSystem.setPaused(paused);
   });
 
-  function restartRound() {
-    relaySystem.resetNodes();
-    syncEngine.reset({ moveBudget: DEFAULT_MOVE_BUDGET });
-    thermalSystem.reset(relaySystem.nodes);
+  function loadLevel(rawLevel) {
+    currentLevel = normalizeLevel(rawLevel);
+    relaySystem = createRelaySystem(currentLevel);
+    syncEngine = createSyncEngine({
+      moveBudget: currentLevel.moveBudget,
+      exactWindow: currentLevel.timingWindows.exact,
+      goodWindow: currentLevel.timingWindows.good,
+      enforceThermal: true,
+      criticalHeat: currentLevel.thermal.critical,
+    });
+    thermalSystem = createThermalSystem(currentLevel.thermal);
     feedbackEffects.clear();
-    beatClock.reset(84);
+    beatClock.reset(currentLevel.bpm);
     lastNotice = null;
-    state.resetSession(state.session.levelId);
+    state.resetSession(currentLevel.id);
     syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
     state.transition(GAME_STATES.PLAYING);
+  }
+
+  function restartRound() {
+    loadLevel(currentLevel);
   }
 
   function triggerSync() {
@@ -349,7 +378,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -358,7 +387,7 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
   };
 
   canvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -368,7 +397,7 @@ function bootstrap() {
     input.destroy();
   }, { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -386,13 +415,16 @@ function bootstrap() {
     loop,
     input,
     beatClock,
-    relaySystem,
-    syncEngine,
-    thermalSystem,
+    get relaySystem() { return relaySystem; },
+    get syncEngine() { return syncEngine; },
+    get thermalSystem() { return thermalSystem; },
+    get currentLevel() { return currentLevel; },
+    loadLevel,
     triggerSync,
     restartRound,
     getSnapshot: () => ({
       ...state.getSnapshot(),
+      level: { id: currentLevel.id, code: currentLevel.code, name: currentLevel.name, bpm: currentLevel.bpm },
       clock: beatClock.getSnapshot(),
       relays: relaySystem.getSnapshot(),
       sync: syncEngine.getSnapshot(relaySystem.nodes),

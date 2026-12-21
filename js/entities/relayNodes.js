@@ -140,7 +140,9 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
   }
 
   const connections = buildConnections(layout.connections, nodes);
-  const initialOffsets = new Map(nodes.map((n) => [n.id, n.phaseOffset]));
+  const initialState = new Map(
+    nodes.map((n) => [n.id, { x: n.x, y: n.y, phaseOffset: n.phaseOffset }])
+  );
   let selectedId = nodes[0]?.id ?? null;
   let hoveredId = null;
 
@@ -239,9 +241,14 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
 
     resetNodes() {
       for (const node of nodes) {
+        const init = initialState.get(node.id);
         node.synced = false;
         node.heat = 0;
-        node.phaseOffset = initialOffsets.get(node.id) ?? 0;
+        if (init) {
+          node.x = init.x;
+          node.y = init.y;
+          node.phaseOffset = init.phaseOffset;
+        }
         node.currentPhase = node.phaseOffset;
       }
       selectedId = nodes[0]?.id ?? null;
