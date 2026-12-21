@@ -21,6 +21,7 @@ import { createBeatClock } from "./engine/beatClock.js";
 import { ROUND_STATUS, createSyncEngine } from "./engine/syncEngine.js";
 import { createThermalSystem } from "./engine/thermalSystem.js";
 import { renderChronograph } from "./entities/chronograph.js";
+import { createParticleSystem } from "./entities/particleSystem.js";
 import {
   createRelaySystem,
   renderConduits,
@@ -68,8 +69,10 @@ function renderEngineFrame(
   syncEngine,
   thermalSystem,
   feedbackEffects,
+  particles,
   lastNotice,
-  currentLevel
+  currentLevel,
+  fxState
 ) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
@@ -81,6 +84,13 @@ function renderEngineFrame(
   const syncSnap = syncEngine.getSnapshot(relaySystem.nodes);
   const thermSnap = thermalSystem.getSnapshot(relaySystem.nodes);
   const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy + 16, 176);
+
+  ctx.save();
+  if (fxState && fxState.shake > 0.2) {
+    const sx = Math.sin(t * 70) * fxState.shake;
+    const sy = Math.cos(t * 62) * fxState.shake;
+    ctx.translate(sx, sy);
+  }
 
   // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere & heat tint
   backdrop.render(ctx, t, {
@@ -107,6 +117,9 @@ function renderEngineFrame(
 
   // Phase 7 selectable vacuum-tube relay nodes with Phase 9 thermal glow
   renderRelayNodes(ctx, relaySystem, clock);
+
+  // Phase 17 tungsten sparks & anode steam particles
+  particles.render(ctx);
 
   // Phase 10 lightweight animated callouts and pulse rings
   feedbackEffects.render(ctx);
@@ -188,6 +201,15 @@ function renderEngineFrame(
     );
     ctx.restore();
   }
+
+  // Subtle level-load transition flash
+  if (fxState && fxState.flash > 0.01) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 224, 150, ${(fxState.flash * 0.22).toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 function bootstrap() {
@@ -224,6 +246,11 @@ function bootstrap() {
   });
   let thermalSystem = createThermalSystem(currentLevel.thermal);
   const feedbackEffects = createFeedbackEffects();
+  const particles = createParticleSystem();
+  const reducedMotion = Boolean(
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+  const fxState = { shake: 0, flash: 0, steamTimer: 0 };
   const overlayEl = document.getElementById("ui-overlay");
   let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
@@ -276,6 +303,9 @@ function bootstrap() {
     });
     thermalSystem = createThermalSystem(currentLevel.thermal);
     feedbackEffects.clear();
+    particles.clear();
+    fxState.shake = 0;
+    fxState.flash = reducedMotion ? 0 : 0.85;
     beatClock.reset(currentLevel.bpm);
     lastNotice = null;
     state.resetSession(currentLevel.id);
@@ -351,6 +381,11 @@ function bootstrap() {
         : `${result.label} +HEAT`;
     feedbackEffects.spawnCallout(node.x, node.y - node.radius - 16, fxText, fxColor);
     feedbackEffects.spawnRing(node.x, node.y, fxColor, node.radius * 0.85, node.radius + 48, 0.55);
+    if (!reducedMotion) {
+      particles.spawnBurst(node.x, node.y, fxColor, result.label === "PERFECT" ? 16 : 9, result.label === "PERFECT" ? 135 : 95);
+      if (result.grade === "MISS") fxState.shake = 5.5;
+      else if (result.label === "PERFECT") fxState.shake = 2.0;
+    }
 
     if (thermSnap.meltdown) {
       state.transition(GAME_STATES.LOSE, { loseReason: "THERMAL_MELTDOWN" });
@@ -519,6 +554,20 @@ function bootstrap() {
         }
         relaySystem.update(beatClock.getSnapshot());
         feedbackEffects.update(dt);
+        particles.update(dt);
+        fxState.shake = Math.max(0, fxState.shake - dt * 20);
+        fxState.flash = Math.max(0, fxState.flash - dt * 2.4);
+        if (state.mode === GAME_STATES.PLAYING && !reducedMotion) {
+          fxState.steamTimer += dt;
+          if (fxState.steamTimer >= 0.22) {
+            fxState.steamTimer = 0;
+            for (const n of relaySystem.nodes) {
+              if (!n.synced && n.heat >= 60) {
+                particles.spawnSteam(n.x, n.y, n.heat / 100);
+              }
+            }
+          }
+        }
         backdrop.update(dt, state.runtime.elapsedTotal);
       }
       if (state.mode === GAME_STATES.PLAYING) {
@@ -526,7 +575,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, particles, lastNotice, currentLevel, fxState);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -535,7 +584,7 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, particles, lastNotice, currentLevel, fxState);
   };
 
   canvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -546,7 +595,7 @@ function bootstrap() {
     audio.destroy();
   }, { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice, currentLevel);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, particles, lastNotice, currentLevel, fxState);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({

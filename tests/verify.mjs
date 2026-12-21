@@ -72,6 +72,7 @@ import {
   computeWindowArc,
   phaseToAngle,
 } from "../js/entities/chronograph.js";
+import { createParticleSystem } from "../js/entities/particleSystem.js";
 import {
   NODE_STATES,
   buildConnections,
@@ -802,4 +803,14 @@ test("audio engine degrades safely without AudioContext and toggles mute cleanly
   assert.doesNotThrow(() => audio.destroy());
 });
 
-console.log(`\nALL ${passed} PHASE 16 TESTS PASSED`);
+// 18. Particle system bounds & lifetime (Phase 17)
+test("particle system spawns bursts, caps count, and decays cleanly", () => {
+  const ps = createParticleSystem();
+  ps.spawnBurst(100, 100, "#ffb347", 40, 100);
+  ps.spawnBurst(100, 100, "#38e8ff", 40, 100);
+  assert.ok(ps.getCount() <= 64);
+  ps.update(1.5);
+  assert.equal(ps.getCount(), 0);
+});
+
+console.log(`\nALL ${passed} PHASE 17 TESTS PASSED`);
