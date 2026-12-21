@@ -1,0 +1,100 @@
+/* ==========================================================================
+   Filament Chronograph (G0724) — Responsive Viewport & Stage Layout
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 140, 40, 0.09), transparent 46%),
+    radial-gradient(circle at 78% 82%, rgba(56, 232, 255, 0.08), transparent 48%),
+    linear-gradient(160deg, var(--bg-void) 0%, var(--bg-lab-deep) 52%, #06090e 100%);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#game-shell {
+  width: 100%;
+  height: 100dvh;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: clamp(8px, 2vw, 24px);
+}
+
+.lab-stage {
+  position: relative;
+  width: min(100%, calc((100dvh - 32px) * 16 / 9), 1440px);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: var(--bg-lab-deep);
+  border: 1px solid rgba(207, 165, 91, 0.36);
+  box-shadow: var(--shadow-stage);
+  overflow: hidden;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#game-canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--cyan-glow);
+}
+
+.ui-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.noscript-banner {
+  position: fixed;
+  inset: auto 16px 16px 16px;
+  padding: 12px 16px;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--heat-danger);
+  background: rgba(20, 12, 16, 0.94);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  #game-shell {
+    padding: 6px;
+  }
+
+  .lab-stage {
+    width: 100%;
+    border-radius: var(--radius-sm);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Filament Chronograph (G0724) — A 2D timing-based sports puzzle game set inside a vacuum tube laboratory." />
+  <meta name="theme-color" content="#0b0f14" />
+  <title>Filament Chronograph — G0724</title>
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+</head>
+<body>
+  <main id="game-shell" aria-label="Filament Chronograph game viewport">
+    <section id="game-stage" class="lab-stage" aria-label="Vacuum tube laboratory canvas">
+      <canvas
+        id="game-canvas"
+        width="1280"
+        height="720"
+        tabindex="0"
+        aria-label="Filament Chronograph interactive laboratory canvas"
+      ></canvas>
+      <div id="ui-overlay" class="ui-overlay" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <noscript>
+    <p class="noscript-banner">
+      Filament Chronograph requires JavaScript and HTML5 Canvas to run.
+    </p>
+  </noscript>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+/* ==========================================================================
+   Filament Chronograph (G0724) — Design Tokens
+   Retro-futuristic vacuum tube laboratory palette, typography & glow tokens.
+   ========================================================================== */
+
+:root {
+  /* Surface Palette */
+  --bg-void: #070a0f;
+  --bg-lab-deep: #0b1017;
+  --bg-lab-panel: #121a24;
+  --bg-lab-elevated: #1a2432;
+  --bg-glass: rgba(16, 24, 34, 0.78);
+
+  /* Metallic Brass & Structural Accents */
+  --brass-dark: #4c3b20;
+  --brass-mid: #8e6c32;
+  --brass-bright: #cfa55b;
+  --steel-line: rgba(130, 158, 186, 0.22);
+
+  /* Tungsten & Signal Lighting */
+  --amber-core: #fff0c2;
+  --amber-glow: #ffb347;
+  --amber-deep: #ff7a18;
+  --amber-dim: rgba(255, 179, 71, 0.18);
+
+  --cyan-core: #d4fbff;
+  --cyan-glow: #38e8ff;
+  --cyan-deep: #0099bd;
+  --cyan-dim: rgba(56, 232, 255, 0.16);
+
+  /* Thermal & Status Colors */
+  --heat-warm: #ff8c3a;
+  --heat-danger: #ff3b47;
+  --heat-critical: #ff1e42;
+  --sync-ok: #5cffb0;
+  --text-primary: #eef4fa;
+  --text-secondary: #9cb0c4;
+  --text-muted: #667b90;
+
+  /* Typography */
+  --font-display: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+  --font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  /* Radii & Shadows */
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --shadow-stage:
+    0 24px 70px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(207, 165, 91, 0.3),
+    inset 0 0 60px rgba(0, 0, 0, 0.55);
+  --glow-amber: 0 0 18px rgba(255, 179, 71, 0.45);
+  --glow-cyan: 0 0 18px rgba(56, 232, 255, 0.4);
+  --glow-danger: 0 0 22px rgba(255, 59, 71, 0.5);
+
+  /* Transitions */
+  --ease-lab: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-med: 280ms;
+}

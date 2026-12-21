@@ -1,0 +1,26 @@
+# Operating System & Editor Artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# IDE Settings
+.vscode/
+.idea/
+
+# Logs & Temporary Files
+*.log
+npm-debug.log*
+tmp/
+temp/
+
+# Local Environment & Secrets (never commit credentials)
+.env
+.env.*
+*.pem
+*.key
+
+# Node Modules (if local dev tooling is ever used)
+node_modules/
