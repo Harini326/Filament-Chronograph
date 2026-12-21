@@ -36,6 +36,7 @@ import {
 } from "../js/core/geometry.js";
 import { createInputManager, mapKeyToAction } from "../js/core/input.js";
 import { canTransition, createGameState } from "../js/core/state.js";
+import { computeMedal, createProgressStore } from "../js/core/progress.js";
 import {
   TIMING_ACCURACY,
   bpmToBeatInterval,
@@ -764,4 +765,27 @@ test("Level 2 is valid, harder, solvable, and enforces reposition limits and cos
   assert.equal(capped.canReposition().reason, "REPOSITION_LIMIT");
 });
 
-console.log(`\nALL ${passed} PHASE 13 TESTS PASSED`);
+// 16. Progression & medals (Phase 14)
+test("progress store calculates medals and persists best results safely", () => {
+  assert.equal(computeMedal(900, LEVEL_1.medalThresholds), "GOLD");
+  assert.equal(computeMedal(600, LEVEL_1.medalThresholds), "SILVER");
+  assert.equal(computeMedal(200, LEVEL_1.medalThresholds), "BRONZE");
+
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k),
+  };
+  const store = createProgressStore(mockStorage);
+  store.recordWin(LEVEL_1, { score: 650, exactCount: 2 }, { peakHeat: 35 }, 18.4);
+  assert.equal(store.getLevelProgress(1).medal, "SILVER");
+  store.recordWin(LEVEL_1, { score: 900, exactCount: 3 }, { peakHeat: 22 }, 14.2);
+  assert.equal(store.getLevelProgress(1).medal, "GOLD");
+  assert.equal(store.getLevelProgress(1).bestScore, 900);
+  assert.equal(store.getLevelProgress(1).bestTime, 14.2);
+  store.clear();
+  assert.equal(store.getLevelProgress(1).completed, false);
+});
+
+console.log(`\nALL ${passed} PHASE 14 TESTS PASSED`);

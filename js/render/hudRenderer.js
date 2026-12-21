@@ -270,52 +270,6 @@ export function renderSportsHud(ctx, { syncSnap, thermalSnap, stateMode, clockEl
     );
   }
 
-  // Clear WIN / LOSE / PAUSED modal card inside canvas
-  if (stateMode === GAME_STATES.WIN || stateMode === GAME_STATES.LOSE || stateMode === GAME_STATES.PAUSED) {
-    const isWin = stateMode === GAME_STATES.WIN;
-    const isLose = stateMode === GAME_STATES.LOSE;
-    const accent = isWin ? PALETTE.syncOk : isLose ? PALETTE.heatDanger : PALETTE.amberGlow;
-    const title = isWin
-      ? "SYNCHRONIZATION COMPLETE"
-      : isLose
-        ? syncSnap.loseReason === "THERMAL_MELTDOWN" || thermalSnap.meltdown
-          ? "THERMAL MELTDOWN"
-          : "MOVE BUDGET EXHAUSTED"
-        : "CHRONOGRAPH PAUSED";
-    const sub = isWin
-      ? `SCORE ${syncSnap.score}  •  PERFECT ${syncSnap.exactCount}  •  REFUNDS +${syncSnap.refundsEarned}  •  PEAK ${Math.round(thermalSnap.peakHeat)}°`
-      : isLose
-        ? `SYNCED ${syncSnap.syncedCount}/${syncSnap.totalNodes}  •  SCORE ${syncSnap.score}  •  PEAK ${Math.round(thermalSnap.peakHeat)}°`
-        : "PRESS P OR ESC TO RESUME";
-    const cta = isWin || isLose ? "PRESS R TO RESTART" : "PRESS R TO RESTART ROUND";
-
-    const cardW = 540;
-    const cardH = 124;
-    const cardX = (VIRTUAL_WIDTH - cardW) * 0.5;
-    const cardY = VIRTUAL_HEIGHT * 0.5 - cardH * 0.5 - 6;
-
-    ctx.fillStyle = "rgba(6, 10, 15, 0.91)";
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(cardX, cardY, cardW, cardH, 12);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.font = '700 22px "Bahnschrift", "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = accent;
-    ctx.fillText(title, VIRTUAL_WIDTH * 0.5, cardY + 38);
-
-    ctx.font = '600 12px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = PALETTE.textPrimary;
-    ctx.fillText(sub, VIRTUAL_WIDTH * 0.5, cardY + 68);
-
-    ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = PALETTE.amberGlow;
-    ctx.fillText(cta, VIRTUAL_WIDTH * 0.5, cardY + 98);
-  }
-
   ctx.restore();
 }
 

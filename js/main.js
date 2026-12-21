@@ -14,6 +14,7 @@ import {
 import { isPointInCircle } from "./core/geometry.js";
 import { createInputManager } from "./core/input.js";
 import { computeDprMetrics, createGameLoop } from "./core/loop.js";
+import { createProgressStore } from "./core/progress.js";
 import { createGameState } from "./core/state.js";
 import { createBeatClock } from "./engine/beatClock.js";
 import { ROUND_STATUS, createSyncEngine } from "./engine/syncEngine.js";
@@ -34,6 +35,7 @@ import {
   renderSportsHud,
 } from "./render/hudRenderer.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
+import { createUiController } from "./ui/uiController.js";
 
 const PHASE_NUDGE_STEP = 0.05;
 
@@ -199,6 +201,7 @@ function bootstrap() {
   }
 
   const state = createGameState(GAME_STATES.PLAYING);
+  const progress = createProgressStore();
   const backdrop = createLabBackdrop();
   let currentLevel = normalizeLevel(LEVEL_1);
   const beatClock = createBeatClock({
@@ -219,16 +222,39 @@ function bootstrap() {
   });
   let thermalSystem = createThermalSystem(currentLevel.thermal);
   const feedbackEffects = createFeedbackEffects();
+  const overlayEl = document.getElementById("ui-overlay");
   let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
 
   state.session.levelId = currentLevel.id;
   syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
 
+  function syncUi() {
+    ui.render({
+      mode: state.mode,
+      level: currentLevel,
+      levels: LEVELS,
+      syncSnap: syncEngine.getSnapshot(relaySystem.nodes),
+      thermalSnap: thermalSystem.getSnapshot(relaySystem.nodes),
+      elapsed: state.session.elapsed,
+      muted: state.muted,
+      progress,
+    });
+  }
+
   state.subscribe(({ to }) => {
-    const paused = to === GAME_STATES.PAUSED;
+    const paused = to === GAME_STATES.PAUSED || to === GAME_STATES.MENU || to === GAME_STATES.LEVEL_SELECT;
     beatClock.setPaused(paused);
     thermalSystem.setPaused(paused);
+    if (to === GAME_STATES.WIN) {
+      progress.recordWin(
+        currentLevel,
+        syncEngine.getSnapshot(relaySystem.nodes),
+        thermalSystem.getSnapshot(relaySystem.nodes),
+        state.session.elapsed
+      );
+    }
+    syncUi();
   });
 
   function loadLevel(rawLevel) {
@@ -250,11 +276,32 @@ function bootstrap() {
     state.resetSession(currentLevel.id);
     syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
     state.transition(GAME_STATES.PLAYING);
+    ui.invalidate();
+    syncUi();
+    canvas.focus({ preventScroll: true });
   }
 
   function restartRound() {
     loadLevel(currentLevel);
   }
+
+  const ui = createUiController(overlayEl, {
+    onPlay: () => loadLevel(currentLevel),
+    onRestart: () => restartRound(),
+    onResume: () => state.transition(GAME_STATES.PLAYING),
+    onPause: () => {
+      if (state.mode === GAME_STATES.PLAYING) state.transition(GAME_STATES.PAUSED);
+    },
+    onNextLevel: (next) => loadLevel(next),
+    onSelectLevel: (lvl) => loadLevel(lvl),
+    onOpenLevelSelect: () => state.transition(GAME_STATES.LEVEL_SELECT),
+    onOpenMenu: () => state.transition(GAME_STATES.MENU),
+    onToggleMute: () => {
+      state.muted = !state.muted;
+      syncUi();
+    },
+  });
+  syncUi();
 
   function triggerSync() {
     if (state.mode !== GAME_STATES.PLAYING) return;
@@ -499,6 +546,8 @@ function bootstrap() {
     loadLevel,
     loadLevelById: (id) => loadLevel(getLevelById(id)),
     levels: LEVELS,
+    progress,
+    ui,
     triggerSync,
     restartRound,
     getSnapshot: () => ({
