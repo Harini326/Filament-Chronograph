@@ -134,7 +134,7 @@ function renderEngineFrame(
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    `${currentLevel.code} ${currentLevel.name.toUpperCase()}  •  Click / 1–3 / Tab: select  •  ←/→: phase  •  Space / Click selected: SYNC  •  R: restart`,
+    `${currentLevel.code} ${currentLevel.name.toUpperCase()}  •  Click / 1–${currentLevel.nodes.length} / Tab: select  •  ←/→: phase  •  Space / Click selected: SYNC  •  R: restart`,
     cx,
     h - 27
   );

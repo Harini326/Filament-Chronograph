@@ -474,10 +474,10 @@ export function renderLabZones(ctx, zones = [], time = 0) {
     ctx.textBaseline = "middle";
     ctx.font = '700 9px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = color;
-    ctx.fillText(z.label ?? (isCooling ? "CRYO VENT" : "HEAT ZONE"), z.x, z.y - r + 13);
+    ctx.fillText(z.label ?? (isCooling ? "CRYO VENT" : "HEAT ZONE"), z.x, z.y - r - 10);
     ctx.font = '600 8px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = "rgba(220, 240, 255, 0.72)";
-    ctx.fillText(isCooling ? "COOLING PAD" : "THERMAL HAZARD", z.x, z.y + r - 12);
+    ctx.fillText(isCooling ? "COOLING PAD" : "HEAT HAZARD", z.x, z.y + r + 11);
   }
   ctx.restore();
 }
