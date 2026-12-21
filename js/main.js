@@ -16,6 +16,7 @@ import { createInputManager } from "./core/input.js";
 import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
 import { createBeatClock } from "./engine/beatClock.js";
+import { ROUND_STATUS, createSyncEngine } from "./engine/syncEngine.js";
 import { renderChronograph } from "./entities/chronograph.js";
 import {
   createRelaySystem,
@@ -23,6 +24,9 @@ import {
   renderRelayNodes,
 } from "./entities/relayNodes.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
+
+const PHASE_NUDGE_STEP = 0.05;
+const DEFAULT_MOVE_BUDGET = 5;
 
 function configureCanvas(canvas, ctx, state) {
   const metrics = computeDprMetrics(window.devicePixelRatio || 1);
@@ -35,13 +39,90 @@ function configureCanvas(canvas, ctx, state) {
   return metrics;
 }
 
-function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem) {
+function syncSessionToState(state, syncSnap) {
+  state.session.score = syncSnap.score;
+  state.session.movesLeft = syncSnap.movesLeft;
+  state.session.streak = syncSnap.streak;
+  state.session.loseReason = syncSnap.loseReason;
+}
+
+function renderStatusHud(ctx, syncSnap, stateMode) {
+  const boxY = 38;
+  const items = [
+    { label: "MOVES", value: `${syncSnap.movesLeft}/${syncSnap.moveBudget}`, color: syncSnap.movesLeft <= 1 ? PALETTE.heatDanger : PALETTE.amberCore },
+    { label: "SYNCED", value: `${syncSnap.syncedCount}/${syncSnap.totalNodes}`, color: syncSnap.syncedCount === syncSnap.totalNodes ? PALETTE.syncOk : PALETTE.cyanGlow },
+    { label: "SCORE", value: String(syncSnap.score), color: PALETTE.textPrimary },
+    { label: "STREAK", value: `×${syncSnap.streak}`, color: syncSnap.streak > 0 ? PALETTE.amberGlow : PALETTE.textSecondary },
+    { label: "REFUNDS", value: `+${syncSnap.refundsEarned}`, color: PALETTE.syncOk },
+  ];
+
+  ctx.save();
+  ctx.textBaseline = "middle";
+  const pillW = 110;
+  const gap = 10;
+  const totalW = items.length * pillW + (items.length - 1) * gap;
+  let x = (VIRTUAL_WIDTH - totalW) * 0.5;
+
+  for (const item of items) {
+    ctx.fillStyle = "rgba(8, 13, 20, 0.84)";
+    ctx.strokeStyle = "rgba(207, 165, 91, 0.34)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, boxY, pillW, 42, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.font = '600 9px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = PALETTE.textMuted;
+    ctx.fillText(item.label, x + pillW * 0.5, boxY + 13);
+
+    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = item.color;
+    ctx.fillText(item.value, x + pillW * 0.5, boxY + 29);
+    x += pillW + gap;
+  }
+
+  // Compact state badge if paused / won / lost
+  if (stateMode === GAME_STATES.WIN || stateMode === GAME_STATES.LOSE || stateMode === GAME_STATES.PAUSED) {
+    const label =
+      stateMode === GAME_STATES.WIN
+        ? "SYNCHRONIZATION COMPLETE  •  PRESS R TO RESTART"
+        : stateMode === GAME_STATES.LOSE
+          ? "MOVE BUDGET EXHAUSTED  •  PRESS R TO RETRY"
+          : "PAUSED  •  PRESS P / ESC TO RESUME";
+    const color =
+      stateMode === GAME_STATES.WIN
+        ? PALETTE.syncOk
+        : stateMode === GAME_STATES.LOSE
+          ? PALETTE.heatDanger
+          : PALETTE.amberGlow;
+
+    ctx.fillStyle = "rgba(6, 10, 15, 0.88)";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(VIRTUAL_WIDTH * 0.5 - 260, 520, 520, 34, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.font = '700 13px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = color;
+    ctx.fillText(label, VIRTUAL_WIDTH * 0.5, 537);
+  }
+  ctx.restore();
+}
+
+function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
   const cy = h * 0.46;
   const t = state.runtime.elapsedTotal;
   const clock = beatClock.getSnapshot();
+  const selectedNode = relaySystem.getSelectedNode();
+  const syncSnap = syncEngine.getSnapshot(relaySystem.nodes);
   const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy + 16, 176);
 
   // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere
@@ -53,46 +134,63 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem) 
   // Phase 7 animated conduits linking relay nodes to the master chronograph
   renderConduits(ctx, relaySystem, clock);
 
-  // Phase 6 reusable tungsten-glow chronograph dial (driven by beatClock)
+  // Phase 6 reusable tungsten-glow chronograph dial (matches selected node's target when active)
   renderChronograph(ctx, clock, {
     cx,
     cy: cy + 16,
-    radius: 176,
-    label: "MASTER CHRONOGRAPH",
+    radius: 170,
+    targetPhase: selectedNode ? selectedNode.targetPhase : 0,
+    label: selectedNode ? `TARGET: ${selectedNode.id}` : "MASTER CHRONOGRAPH",
   });
 
   // Phase 7 selectable vacuum-tube relay nodes
   renderRelayNodes(ctx, relaySystem, clock);
 
-  // Title typography positioned cleanly above/below the dial
+  // Phase 8 top HUD counters
+  renderStatusHud(ctx, syncSnap, state.mode);
+
+  // Header typography
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  ctx.font = '600 12px "Cascadia Mono", "Consolas", monospace';
+  ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.cyanGlow;
-  ctx.fillText(`${APP_META.id}  •  ${APP_META.subtitle.toUpperCase()}`, cx, 66);
+  ctx.fillText(`${APP_META.id}  •  ${APP_META.title.toUpperCase()}  •  v${APP_META.version}`, cx, 114);
 
-  ctx.font = '700 34px "Bahnschrift", "Segoe UI", system-ui, sans-serif';
-  ctx.fillStyle = PALETTE.textPrimary;
-  ctx.shadowColor = "rgba(255, 179, 71, 0.3)";
-  ctx.shadowBlur = 18;
-  ctx.fillText(APP_META.title.toUpperCase(), cx, 104);
-  ctx.shadowBlur = 0;
-
-  const selectedNode = relaySystem.getSelectedNode();
-  ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
-  ctx.fillStyle = PALETTE.amberGlow;
-  ctx.fillText(
-    `PHASE 07 RELAYS ONLINE  •  SELECTED: ${selectedNode ? selectedNode.id : "NONE"}  •  ${clock.bpm} BPM  •  v${APP_META.version}`,
-    cx,
-    576
-  );
+  // Feedback readout for last sync attempt
+  const last = syncSnap.lastResult;
+  const feedbackAge = last ? Math.max(0, clock.elapsed - last.timestamp) : 99;
+  if (last && feedbackAge < 2.8) {
+    const sign = last.signedMs >= 0 ? "+" : "";
+    const color =
+      last.label === "PERFECT"
+        ? PALETTE.syncOk
+        : last.label === "GOOD"
+          ? PALETTE.amberGlow
+          : PALETTE.heatDanger;
+    const refundNote = last.refunded ? "  •  +1 MOVE REFUND" : last.locked ? "  •  LOCKED" : "  •  -1 MOVE";
+    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = color;
+    ctx.fillText(
+      `${last.nodeId}: ${last.label} (${sign}${last.signedMs}ms)${refundNote}`,
+      cx,
+      582
+    );
+  } else {
+    ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = PALETTE.amberGlow;
+    ctx.fillText(
+      `SELECTED: ${selectedNode ? selectedNode.id : "NONE"}  •  OFFSET: ${selectedNode ? `${Math.round(selectedNode.phaseOffset * 100)}%` : "-"}  •  ${clock.bpm} BPM`,
+      cx,
+      582
+    );
+  }
 
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Click or press 1–3 / Tab to select relay nodes • Ready for Phase 08 Sync Mechanics",
+    "Click / 1–3 / Tab: select  •  ←/→ or Wheel: adjust phase  •  Space / Enter / Click selected: SYNC  •  R: restart",
     cx,
     h - 27
   );
@@ -121,29 +219,29 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem) 
     ctx.fillStyle = "rgba(7, 10, 15, 0.78)";
     ctx.strokeStyle = "rgba(56, 232, 255, 0.4)";
     ctx.lineWidth = 1;
-    ctx.fillRect(136, 42, 252, 154);
-    ctx.strokeRect(136, 42, 252, 154);
+    ctx.fillRect(136, 92, 252, 154);
+    ctx.strokeRect(136, 92, 252, 154);
     ctx.font = '500 12px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = PALETTE.cyanGlow;
-    ctx.fillText(`STATE : ${state.mode}`, 150, 62);
-    ctx.fillText(`FPS   : ${state.runtime.fps}`, 150, 80);
-    ctx.fillText(`DPR   : ${state.runtime.dpr.toFixed(2)}`, 150, 98);
-    ctx.fillText(`TIME  : ${state.runtime.elapsedTotal.toFixed(1)}s`, 150, 116);
+    ctx.fillText(`STATE : ${state.mode}`, 150, 112);
+    ctx.fillText(`FPS   : ${state.runtime.fps}`, 150, 130);
+    ctx.fillText(`DPR   : ${state.runtime.dpr.toFixed(2)}`, 150, 148);
+    ctx.fillText(`TIME  : ${state.runtime.elapsedTotal.toFixed(1)}s`, 150, 166);
     ctx.fillText(
       `PTR   : ${Math.round(input.pointer.x)},${Math.round(input.pointer.y)}${pointerOnDial ? " [DIAL]" : ""}`,
       150,
-      134
+      184
     );
     ctx.fillText(
       `BEAT  : ${clock.beatIndex + 1} (${Math.round(clock.phase * 100)}%) ${clock.bpm}BPM`,
       150,
-      152
+      202
     );
-    ctx.fillText(`NEXT  : ${clock.nextBeatTime.toFixed(2)}s`, 150, 170);
+    ctx.fillText(`MOVES : ${syncSnap.movesLeft}/${syncSnap.moveBudget} (R:${syncSnap.refundsEarned})`, 150, 220);
     ctx.fillText(
-      `NODE  : ${selectedNode ? selectedNode.id : "NONE"} (H:${relaySystem.getHoveredId() ?? "-"})`,
+      `NODE  : ${selectedNode ? selectedNode.id : "NONE"} (S:${syncSnap.syncedCount}/${syncSnap.totalNodes})`,
       150,
-      188
+      238
     );
     ctx.restore();
   }
@@ -160,26 +258,79 @@ function bootstrap() {
     throw new Error("Filament Chronograph failed to initialize 2D canvas context.");
   }
 
-  const state = createGameState(GAME_STATES.MENU);
+  const state = createGameState(GAME_STATES.PLAYING);
   const backdrop = createLabBackdrop();
   const beatClock = createBeatClock({ bpm: 84, beatsPerMeasure: 4 });
   const relaySystem = createRelaySystem();
+  const syncEngine = createSyncEngine({ moveBudget: DEFAULT_MOVE_BUDGET });
   let metrics = configureCanvas(canvas, ctx, state);
+
+  syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
 
   state.subscribe(({ to }) => {
     beatClock.setPaused(to === GAME_STATES.PAUSED);
   });
+
+  function restartRound() {
+    relaySystem.resetNodes();
+    syncEngine.reset({ moveBudget: DEFAULT_MOVE_BUDGET });
+    beatClock.reset(84);
+    state.resetSession(state.session.levelId);
+    syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
+    state.transition(GAME_STATES.PLAYING);
+  }
+
+  function triggerSync() {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+    const node = relaySystem.getSelectedNode();
+    const result = syncEngine.attemptSync(node, beatClock.getSnapshot(), relaySystem.nodes);
+    if (!result.ok) return;
+
+    const snap = syncEngine.getSnapshot(relaySystem.nodes);
+    syncSessionToState(state, snap);
+    relaySystem.update(beatClock.getSnapshot());
+
+    if (result.status === ROUND_STATUS.WON) {
+      state.transition(GAME_STATES.WIN);
+    } else if (result.status === ROUND_STATUS.LOST) {
+      state.transition(GAME_STATES.LOSE, { loseReason: result.loseReason });
+    } else if (result.locked) {
+      relaySystem.selectNextUnsynced();
+    }
+  }
+
+  function adjustSelectedPhase(delta) {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+    const node = relaySystem.getSelectedNode();
+    syncEngine.nudgeNodePhase(node, delta);
+    relaySystem.update(beatClock.getSnapshot());
+  }
 
   const input = createInputManager(canvas, {
     onPointerMove(ev) {
       relaySystem.updateHover(ev.x, ev.y);
     },
     onClick(ev) {
-      relaySystem.selectAt(ev.x, ev.y);
+      if (state.mode !== GAME_STATES.PLAYING) return;
+      const hit = relaySystem.hitTest(ev.x, ev.y);
+      if (!hit) return;
+      if (hit.id === relaySystem.getSelectedId() && !hit.synced) {
+        triggerSync();
+      } else {
+        relaySystem.selectById(hit.id);
+      }
     },
     onAction(action) {
       if (action === "debug") {
         state.toggleDebug();
+      } else if (action === "restart") {
+        restartRound();
+      } else if (action === "sync") {
+        triggerSync();
+      } else if (action === "moveLeft") {
+        adjustSelectedPhase(-PHASE_NUDGE_STEP);
+      } else if (action === "moveRight") {
+        adjustSelectedPhase(PHASE_NUDGE_STEP);
       } else if (action === "nextNode") {
         relaySystem.cycleSelection(1);
       } else if (action === "prevNode") {
@@ -197,6 +348,13 @@ function bootstrap() {
     },
   });
 
+  const handleWheel = (event) => {
+    if (state.mode !== GAME_STATES.PLAYING) return;
+    event.preventDefault();
+    const dir = event.deltaY < 0 ? 1 : -1;
+    adjustSelectedPhase(dir * PHASE_NUDGE_STEP);
+  };
+
   const loop = createGameLoop({
     onUpdate(dt) {
       if (state.mode !== GAME_STATES.PAUSED) {
@@ -211,7 +369,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -220,13 +378,17 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
   };
 
+  canvas.addEventListener("wheel", handleWheel, { passive: false });
   window.addEventListener("resize", handleResize, { passive: true });
-  window.addEventListener("beforeunload", () => input.destroy(), { once: true });
+  window.addEventListener("beforeunload", () => {
+    canvas.removeEventListener("wheel", handleWheel);
+    input.destroy();
+  }, { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -245,10 +407,14 @@ function bootstrap() {
     input,
     beatClock,
     relaySystem,
+    syncEngine,
+    triggerSync,
+    restartRound,
     getSnapshot: () => ({
       ...state.getSnapshot(),
       clock: beatClock.getSnapshot(),
       relays: relaySystem.getSnapshot(),
+      sync: syncEngine.getSnapshot(relaySystem.nodes),
     }),
   });
 }

@@ -44,6 +44,12 @@ import {
   measurePhaseDeviation,
 } from "../js/engine/beatClock.js";
 import {
+  ROUND_STATUS,
+  SYNC_LABELS,
+  createSyncEngine,
+  evaluateNodeTiming,
+} from "../js/engine/syncEngine.js";
+import {
   computeDialTickPositions,
   computeNeedleTip,
   computeWindowArc,
@@ -456,4 +462,87 @@ test("relay system handles deterministic pulses, hover, and pointer selection", 
   assert.equal(sys.getSelectedId(), "RELAY-A");
 });
 
-console.log(`\nALL ${passed} PHASE 7 TESTS PASSED`);
+// 10. Synchronization engine, move budget & exact-match refunds
+test("sync engine classifies PERFECT, GOOD, EARLY, and LATE deterministically", () => {
+  const node = createRelayNode({ id: "T1", x: 300, y: 300, targetPhase: 0.25, phaseOffset: 0.0 });
+  const interval = 0.5;
+
+  const p1 = evaluateNodeTiming(node, 0.25, interval);
+  const p2 = evaluateNodeTiming(node, 0.25, interval);
+  assert.deepEqual(p1, p2);
+  assert.equal(p1.label, SYNC_LABELS.PERFECT);
+
+  assert.equal(evaluateNodeTiming(node, 0.35, interval).label, SYNC_LABELS.GOOD);
+  assert.equal(evaluateNodeTiming(node, 0.02, interval).label, SYNC_LABELS.EARLY);
+  assert.equal(evaluateNodeTiming(node, 0.55, interval).label, SYNC_LABELS.LATE);
+});
+
+test("sync engine handles phase adjustment, move deduction, anti-exploit refund, and win", () => {
+  const sys = createRelaySystem();
+  const engine = createSyncEngine({ moveBudget: 4 });
+  const nodeA = sys.getNode("RELAY-A");
+  const nodeB = sys.getNode("RELAY-B");
+  const nodeC = sys.getNode("RELAY-C");
+
+  // Nudge phase offset wraps cleanly
+  const nudged = engine.nudgeNodePhase(nodeB, -0.05);
+  assert.equal(nudged.ok, true);
+  assert.ok(Math.abs(nodeB.phaseOffset - 0.07) < 1e-6);
+
+  // PERFECT on RELAY-A: deducts 1, refunds 1 (net 0), locks node, increments streak
+  const rA = engine.attemptSync(nodeA, { phase: 0.0, beatInterval: 0.5, elapsed: 1 }, sys.nodes);
+  assert.equal(rA.ok, true);
+  assert.equal(rA.label, SYNC_LABELS.PERFECT);
+  assert.equal(rA.locked, true);
+  assert.equal(rA.refunded, true);
+  assert.equal(rA.movesLeft, 4);
+  assert.equal(nodeA.synced, true);
+
+  // Anti-exploit: attempting already-synced node fails with zero refund/move change
+  const repeat = engine.attemptSync(nodeA, { phase: 0.0, beatInterval: 0.5, elapsed: 1.5 }, sys.nodes);
+  assert.equal(repeat.ok, false);
+  assert.equal(repeat.reason, "ALREADY_SYNCED");
+  assert.equal(engine.getSnapshot(sys.nodes).movesLeft, 4);
+
+  // GOOD on RELAY-B: locks node, resets streak, NO refund (move deducted)
+  const rB = engine.attemptSync(nodeB, { phase: 0.28, beatInterval: 0.5, elapsed: 2 }, sys.nodes);
+  assert.equal(rB.label, SYNC_LABELS.GOOD);
+  assert.equal(rB.locked, true);
+  assert.equal(rB.refunded, false);
+  assert.equal(rB.movesLeft, 3);
+
+  // PERFECT on RELAY-C completes round -> WON
+  const rC = engine.attemptSync(nodeC, { phase: 0.25, beatInterval: 0.5, elapsed: 2.5 }, sys.nodes);
+  assert.equal(rC.label, SYNC_LABELS.PERFECT);
+  assert.equal(rC.refunded, true);
+  assert.equal(rC.status, ROUND_STATUS.WON);
+  assert.equal(engine.getSnapshot(sys.nodes).refundsEarned, 2);
+  assert.equal(engine.getSnapshot(sys.nodes).movesLeft, 3);
+});
+
+test("sync engine detects move budget exhaustion and prevents extra moves", () => {
+  const sys = createRelaySystem();
+  const engine = createSyncEngine({ moveBudget: 2 });
+  const nodeA = sys.getNode("RELAY-A");
+
+  const miss1 = engine.attemptSync(nodeA, { phase: 0.5, beatInterval: 0.5, elapsed: 1 }, sys.nodes);
+  assert.equal(miss1.label, SYNC_LABELS.LATE);
+  assert.equal(miss1.locked, false);
+  assert.equal(miss1.movesLeft, 1);
+  assert.equal(miss1.status, ROUND_STATUS.ACTIVE);
+
+  const miss2 = engine.attemptSync(nodeA, { phase: 0.5, beatInterval: 0.5, elapsed: 2 }, sys.nodes);
+  assert.equal(miss2.movesLeft, 0);
+  assert.equal(miss2.status, ROUND_STATUS.LOST);
+  assert.equal(miss2.loseReason, "OUT_OF_MOVES");
+
+  const blocked = engine.attemptSync(nodeA, { phase: 0.0, beatInterval: 0.5, elapsed: 3 }, sys.nodes);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "ROUND_ENDED");
+
+  engine.reset();
+  assert.equal(engine.getSnapshot(sys.nodes).status, ROUND_STATUS.ACTIVE);
+  assert.equal(engine.getSnapshot(sys.nodes).movesLeft, 2);
+});
+
+console.log(`\nALL ${passed} PHASE 8 TESTS PASSED`);

@@ -140,6 +140,7 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
   }
 
   const connections = buildConnections(layout.connections, nodes);
+  const initialOffsets = new Map(nodes.map((n) => [n.id, n.phaseOffset]));
   let selectedId = nodes[0]?.id ?? null;
   let hoveredId = null;
 
@@ -235,6 +236,25 @@ export function createRelaySystem(layout = DEFAULT_RELAY_LAYOUT, masterAnchor = 
 
     getHoveredId: () => hoveredId,
     getSelectedId: () => selectedId,
+
+    resetNodes() {
+      for (const node of nodes) {
+        node.synced = false;
+        node.heat = 0;
+        node.phaseOffset = initialOffsets.get(node.id) ?? 0;
+        node.currentPhase = node.phaseOffset;
+      }
+      selectedId = nodes[0]?.id ?? null;
+      refreshStates();
+    },
+
+    selectNextUnsynced() {
+      const next = nodes.find((n) => !n.synced);
+      if (!next) return null;
+      selectedId = next.id;
+      refreshStates();
+      return next;
+    },
 
     getSnapshot() {
       return {
@@ -379,14 +399,26 @@ export function renderRelayNodes(ctx, system, clockSnapshot) {
     ctx.fillStyle = chamberGrad;
     ctx.fill();
 
-    // Target phase arc (amber window indicator)
+    // Target phase arc (amber window indicator) + live alignment highlight
+    const rawDiff = Math.abs(node.currentPhase - node.targetPhase);
+    const wrappedDiff = rawDiff > 0.5 ? 1 - rawDiff : rawDiff;
+    const inExactWindow = !node.synced && wrappedDiff <= 0.065;
     const arc = computeWindowArc(node.targetPhase, 0.065);
     ctx.beginPath();
     ctx.arc(node.x, node.y, r - 2, arc.startAngle, arc.endAngle);
-    ctx.strokeStyle = node.synced ? PALETTE.syncOk : PALETTE.amberGlow;
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = node.synced
+      ? PALETTE.syncOk
+      : inExactWindow
+        ? PALETTE.amberCore
+        : PALETTE.amberGlow;
+    ctx.lineWidth = inExactWindow ? 5 : 3.5;
     ctx.lineCap = "round";
+    if (inExactWindow) {
+      ctx.shadowColor = PALETTE.amberGlow;
+      ctx.shadowBlur = 12;
+    }
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     // Current node sweep dot locked to beat clock + offset
     const needleAngle = phaseToAngle(node.currentPhase);
@@ -426,12 +458,16 @@ export function renderRelayNodes(ctx, system, clockSnapshot) {
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // Stable ID label plate beneath node
+    // Stable ID label plate beneath node (+ compact status indicator)
     ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = isSelected ? PALETTE.amberCore : PALETTE.textSecondary;
-    ctx.fillText(node.id, node.x, node.y + r + 24);
+    ctx.fillStyle = node.synced
+      ? PALETTE.syncOk
+      : isSelected
+        ? PALETTE.amberCore
+        : PALETTE.textSecondary;
+    ctx.fillText(node.synced ? `${node.id} ✓` : node.id, node.x, node.y + r + 24);
   }
   ctx.restore();
 }
