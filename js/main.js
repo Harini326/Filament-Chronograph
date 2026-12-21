@@ -24,6 +24,10 @@ import {
   renderConduits,
   renderRelayNodes,
 } from "./entities/relayNodes.js";
+import {
+  createFeedbackEffects,
+  renderSportsHud,
+} from "./render/hudRenderer.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
 
 const PHASE_NUDGE_STEP = 0.05;
@@ -47,75 +51,18 @@ function syncSessionToState(state, syncSnap) {
   state.session.loseReason = syncSnap.loseReason;
 }
 
-function renderStatusHud(ctx, syncSnap, stateMode) {
-  const boxY = 38;
-  const items = [
-    { label: "MOVES", value: `${syncSnap.movesLeft}/${syncSnap.moveBudget}`, color: syncSnap.movesLeft <= 1 ? PALETTE.heatDanger : PALETTE.amberCore },
-    { label: "SYNCED", value: `${syncSnap.syncedCount}/${syncSnap.totalNodes}`, color: syncSnap.syncedCount === syncSnap.totalNodes ? PALETTE.syncOk : PALETTE.cyanGlow },
-    { label: "SCORE", value: String(syncSnap.score), color: PALETTE.textPrimary },
-    { label: "STREAK", value: `×${syncSnap.streak}`, color: syncSnap.streak > 0 ? PALETTE.amberGlow : PALETTE.textSecondary },
-    { label: "REFUNDS", value: `+${syncSnap.refundsEarned}`, color: PALETTE.syncOk },
-  ];
-
-  ctx.save();
-  ctx.textBaseline = "middle";
-  const pillW = 110;
-  const gap = 10;
-  const totalW = items.length * pillW + (items.length - 1) * gap;
-  let x = (VIRTUAL_WIDTH - totalW) * 0.5;
-
-  for (const item of items) {
-    ctx.fillStyle = "rgba(8, 13, 20, 0.84)";
-    ctx.strokeStyle = "rgba(207, 165, 91, 0.34)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(x, boxY, pillW, 42, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.font = '600 9px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = PALETTE.textMuted;
-    ctx.fillText(item.label, x + pillW * 0.5, boxY + 13);
-
-    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = item.color;
-    ctx.fillText(item.value, x + pillW * 0.5, boxY + 29);
-    x += pillW + gap;
-  }
-
-  // Compact state badge if paused / won / lost
-  if (stateMode === GAME_STATES.WIN || stateMode === GAME_STATES.LOSE || stateMode === GAME_STATES.PAUSED) {
-    const label =
-      stateMode === GAME_STATES.WIN
-        ? "SYNCHRONIZATION COMPLETE  •  PRESS R TO RESTART"
-        : stateMode === GAME_STATES.LOSE
-          ? "MOVE BUDGET EXHAUSTED  •  PRESS R TO RETRY"
-          : "PAUSED  •  PRESS P / ESC TO RESUME";
-    const color =
-      stateMode === GAME_STATES.WIN
-        ? PALETTE.syncOk
-        : stateMode === GAME_STATES.LOSE
-          ? PALETTE.heatDanger
-          : PALETTE.amberGlow;
-
-    ctx.fillStyle = "rgba(6, 10, 15, 0.88)";
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.roundRect(VIRTUAL_WIDTH * 0.5 - 260, 520, 520, 34, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.textAlign = "center";
-    ctx.font = '700 13px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = color;
-    ctx.fillText(label, VIRTUAL_WIDTH * 0.5, 537);
-  }
-  ctx.restore();
-}
-
-function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice) {
+function renderEngineFrame(
+  ctx,
+  state,
+  backdrop,
+  input,
+  beatClock,
+  relaySystem,
+  syncEngine,
+  thermalSystem,
+  feedbackEffects,
+  lastNotice
+) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
@@ -145,54 +92,19 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, 
     label: selectedNode ? `TARGET: ${selectedNode.id}` : "MASTER CHRONOGRAPH",
   });
 
-  // Phase 7 selectable vacuum-tube relay nodes
+  // Phase 7 selectable vacuum-tube relay nodes with Phase 9 thermal glow
   renderRelayNodes(ctx, relaySystem, clock);
 
-  // Phase 8 top HUD counters
-  renderStatusHud(ctx, syncSnap, state.mode);
+  // Phase 10 lightweight animated callouts and pulse rings
+  feedbackEffects.render(ctx);
 
-  // Header typography
+  // Compact title line above dial
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-
   ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.cyanGlow;
   ctx.fillText(`${APP_META.id}  •  ${APP_META.title.toUpperCase()}  •  v${APP_META.version}`, cx, 114);
-
-  // Feedback readout for last sync attempt or thermal lock notice
-  const last = syncSnap.lastResult;
-  const feedbackAge = last ? Math.max(0, clock.elapsed - last.timestamp) : 99;
-  if (lastNotice && clock.elapsed < lastNotice.expiresAt) {
-    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = lastNotice.color;
-    ctx.fillText(lastNotice.text, cx, 582);
-  } else if (last && feedbackAge < 2.8) {
-    const sign = last.signedMs >= 0 ? "+" : "";
-    const color =
-      last.label === "PERFECT"
-        ? PALETTE.syncOk
-        : last.label === "GOOD"
-          ? PALETTE.amberGlow
-          : PALETTE.heatDanger;
-    const refundNote = last.refunded ? "  •  +1 MOVE REFUND" : last.locked ? "  •  LOCKED" : "  •  -1 MOVE";
-    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = color;
-    ctx.fillText(
-      `${last.nodeId}: ${last.label} (${sign}${last.signedMs}ms)${refundNote}`,
-      cx,
-      582
-    );
-  } else {
-    ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
-    ctx.fillStyle = PALETTE.amberGlow;
-    ctx.fillText(
-      `SELECTED: ${selectedNode ? selectedNode.id : "NONE"}  •  OFFSET: ${selectedNode ? `${Math.round(selectedNode.phaseOffset * 100)}%` : "-"}  •  ${clock.bpm} BPM`,
-      cx,
-      582
-    );
-  }
-
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
@@ -201,6 +113,18 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, 
     h - 27
   );
   ctx.restore();
+
+  // Phase 10 sports HUD, thermal warning gauge, feedback banner & WIN/LOSE overlay
+  renderSportsHud(ctx, {
+    syncSnap,
+    thermalSnap: thermSnap,
+    stateMode: state.mode,
+    clockElapsed: clock.elapsed,
+    notice: lastNotice,
+    selectedNode,
+    bpm: clock.bpm,
+    time: t,
+  });
 
   // Subtle interactive dial reticle confirming virtual coordinate mapping
   if (input.pointer.inside) {
@@ -270,6 +194,7 @@ function bootstrap() {
   const relaySystem = createRelaySystem();
   const syncEngine = createSyncEngine({ moveBudget: DEFAULT_MOVE_BUDGET, enforceThermal: true });
   const thermalSystem = createThermalSystem({ heatRate: 1.6, selectedHeatBonus: 1.4, missHeatSpike: 24 });
+  const feedbackEffects = createFeedbackEffects();
   let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
 
@@ -285,6 +210,7 @@ function bootstrap() {
     relaySystem.resetNodes();
     syncEngine.reset({ moveBudget: DEFAULT_MOVE_BUDGET });
     thermalSystem.reset(relaySystem.nodes);
+    feedbackEffects.clear();
     beatClock.reset(84);
     lastNotice = null;
     state.resetSession(state.session.levelId);
@@ -303,6 +229,8 @@ function bootstrap() {
           color: PALETTE.heatDanger,
           expiresAt: beatClock.getSnapshot().elapsed + 2.4,
         };
+        feedbackEffects.spawnCallout(node.x, node.y - node.radius - 14, "OVERHEAT LOCK", PALETTE.heatDanger);
+        feedbackEffects.spawnRing(node.x, node.y, PALETTE.heatDanger, node.radius, node.radius + 36, 0.45);
       }
       return;
     }
@@ -316,6 +244,20 @@ function bootstrap() {
     syncSessionToState(state, snap);
     state.session.peakHeat = thermSnap.peakHeat;
     relaySystem.update(beatClock.getSnapshot());
+
+    const fxColor =
+      result.label === "PERFECT"
+        ? PALETTE.syncOk
+        : result.label === "GOOD"
+          ? PALETTE.amberGlow
+          : PALETTE.heatDanger;
+    const fxText = result.refunded
+      ? `${result.label}! +1 MOVE`
+      : result.locked
+        ? `${result.label} LOCK`
+        : `${result.label} +HEAT`;
+    feedbackEffects.spawnCallout(node.x, node.y - node.radius - 16, fxText, fxColor);
+    feedbackEffects.spawnRing(node.x, node.y, fxColor, node.radius * 0.85, node.radius + 48, 0.55);
 
     if (thermSnap.meltdown) {
       state.transition(GAME_STATES.LOSE, { loseReason: "THERMAL_MELTDOWN" });
@@ -399,6 +341,7 @@ function bootstrap() {
           state.transition(GAME_STATES.LOSE, { loseReason: "THERMAL_MELTDOWN" });
         }
         relaySystem.update(beatClock.getSnapshot());
+        feedbackEffects.update(dt);
         backdrop.update(dt, state.runtime.elapsedTotal);
       }
       if (state.mode === GAME_STATES.PLAYING) {
@@ -406,7 +349,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -415,7 +358,7 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
   };
 
   canvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -425,7 +368,7 @@ function bootstrap() {
     input.destroy();
   }, { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, feedbackEffects, lastNotice);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({

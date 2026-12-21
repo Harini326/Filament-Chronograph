@@ -55,6 +55,11 @@ import {
   createThermalSystem,
 } from "../js/engine/thermalSystem.js";
 import {
+  createFeedbackEffects,
+  formatFeedbackBanner,
+  formatThermalBadge,
+} from "../js/render/hudRenderer.js";
+import {
   computeDialTickPositions,
   computeNeedleTip,
   computeWindowArc,
@@ -597,4 +602,41 @@ test("thermal system accumulates heat, cools synced nodes, pauses cleanly, and e
   assert.equal(snap.meltedNodeId, "RELAY-A");
 });
 
-console.log(`\nALL ${passed} PHASE 9 TESTS PASSED`);
+// 12. Sports HUD & feedback helpers (Phase 10)
+test("HUD formatters and animated feedback effects behave deterministically", () => {
+  const perfect = formatFeedbackBanner({
+    ok: true,
+    nodeId: "RELAY-A",
+    label: "PERFECT",
+    signedMs: -8,
+    refunded: true,
+    locked: true,
+  });
+  assert.ok(perfect.text.includes("PERFECT"));
+  assert.ok(perfect.text.includes("+1 MOVE REFUND"));
+
+  const miss = formatFeedbackBanner({
+    ok: true,
+    nodeId: "RELAY-B",
+    label: "LATE",
+    signedMs: 140,
+    refunded: false,
+    locked: false,
+  });
+  assert.ok(miss.text.includes("-1 MOVE"));
+
+  assert.equal(formatThermalBadge({ maxCurrentHeat: 20, overallLevel: THERMAL_LEVELS.NORMAL }).alert, false);
+  assert.equal(formatThermalBadge({ maxCurrentHeat: 72, overallLevel: THERMAL_LEVELS.WARNING }).label, "HEAT WARN");
+  assert.equal(formatThermalBadge({ maxCurrentHeat: 90, overallLevel: THERMAL_LEVELS.CRITICAL }).label, "CRIT HEAT");
+
+  const fx = createFeedbackEffects();
+  fx.spawnCallout(100, 200, "PERFECT!", "#5cffb0", 1.0);
+  fx.spawnRing(100, 200, "#5cffb0", 30, 80, 0.5);
+  assert.deepEqual(fx.getCounts(), { callouts: 1, rings: 1 });
+  fx.update(0.6);
+  assert.deepEqual(fx.getCounts(), { callouts: 1, rings: 0 });
+  fx.update(0.6);
+  assert.deepEqual(fx.getCounts(), { callouts: 0, rings: 0 });
+});
+
+console.log(`\nALL ${passed} PHASE 10 TESTS PASSED`);
