@@ -7,12 +7,15 @@ export const APP_META = Object.freeze({
   id: "G0724",
   title: "Filament Chronograph",
   subtitle: "Vacuum Tube Synchronization Lab",
-  version: "0.1.0",
-  phase: 1,
+  version: "0.2.0",
+  phase: 2,
 });
 
 export const VIRTUAL_WIDTH = 1280;
 export const VIRTUAL_HEIGHT = 720;
+export const FIXED_DT = 1 / 60;
+export const MAX_DELTA = 0.05;
+export const MAX_DPR = 2;
 
 export const GAME_STATES = Object.freeze({
   MENU: "MENU",
@@ -21,6 +24,34 @@ export const GAME_STATES = Object.freeze({
   PAUSED: "PAUSED",
   WIN: "WIN",
   LOSE: "LOSE",
+});
+
+export const STATE_TRANSITIONS = Object.freeze({
+  [GAME_STATES.MENU]: Object.freeze([GAME_STATES.LEVEL_SELECT, GAME_STATES.PLAYING]),
+  [GAME_STATES.LEVEL_SELECT]: Object.freeze([GAME_STATES.MENU, GAME_STATES.PLAYING]),
+  [GAME_STATES.PLAYING]: Object.freeze([
+    GAME_STATES.PAUSED,
+    GAME_STATES.WIN,
+    GAME_STATES.LOSE,
+    GAME_STATES.LEVEL_SELECT,
+    GAME_STATES.MENU,
+    GAME_STATES.PLAYING, // instant restart
+  ]),
+  [GAME_STATES.PAUSED]: Object.freeze([
+    GAME_STATES.PLAYING,
+    GAME_STATES.LEVEL_SELECT,
+    GAME_STATES.MENU,
+  ]),
+  [GAME_STATES.WIN]: Object.freeze([
+    GAME_STATES.PLAYING,
+    GAME_STATES.LEVEL_SELECT,
+    GAME_STATES.MENU,
+  ]),
+  [GAME_STATES.LOSE]: Object.freeze([
+    GAME_STATES.PLAYING,
+    GAME_STATES.LEVEL_SELECT,
+    GAME_STATES.MENU,
+  ]),
 });
 
 export const SYNC_GRADES = Object.freeze({

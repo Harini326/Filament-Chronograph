@@ -1,7 +1,7 @@
 /**
  * Filament Chronograph (G0724)
- * Phase 1 bootstrap: mounts the HTML5 Canvas, configures DPR-aware scaling,
- * and paints an initial calibration screen confirming lab rendering readiness.
+ * Phase 2 bootstrap: connects the centralized state machine, fixed-timestep
+ * rAF loop, and DPR-aware 1280×720 responsive canvas scaling.
  */
 
 import {
@@ -11,13 +11,18 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from "./core/constants.js";
+import { computeDprMetrics, createGameLoop } from "./core/loop.js";
+import { createGameState } from "./core/state.js";
 
-function configureCanvas(canvas, ctx) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(VIRTUAL_WIDTH * dpr);
-  canvas.height = Math.round(VIRTUAL_HEIGHT * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return dpr;
+function configureCanvas(canvas, ctx, state) {
+  const metrics = computeDprMetrics(window.devicePixelRatio || 1);
+  if (canvas.width !== metrics.backingWidth || canvas.height !== metrics.backingHeight) {
+    canvas.width = metrics.backingWidth;
+    canvas.height = metrics.backingHeight;
+  }
+  ctx.setTransform(metrics.dpr, 0, 0, metrics.dpr, 0, 0);
+  state.runtime.dpr = metrics.dpr;
+  return metrics;
 }
 
 function drawBrassRivet(ctx, x, y) {
@@ -34,11 +39,12 @@ function drawBrassRivet(ctx, x, y) {
   ctx.stroke();
 }
 
-function renderCalibrationFrame(ctx) {
+function renderEngineFrame(ctx, state) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
   const cy = h * 0.48;
+  const t = state.runtime.elapsedTotal;
 
   // Base dark vacuum tube lab gradient
   const bg = ctx.createLinearGradient(0, 0, 0, h);
@@ -91,7 +97,7 @@ function renderCalibrationFrame(ctx) {
   drawBrassRivet(ctx, w - 36, h - 36);
   ctx.restore();
 
-  // Concentric tungsten calibration dial silhouette
+  // Concentric tungsten calibration dial silhouette + live sweep indicator
   ctx.save();
   ctx.translate(cx, cy);
 
@@ -116,6 +122,18 @@ function renderCalibrationFrame(ctx) {
   ctx.lineWidth = 6;
   ctx.shadowColor = PALETTE.amberGlow;
   ctx.shadowBlur = 16;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Live engine sweep needle confirming stable rAF loop
+  const sweepAngle = -Math.PI * 0.5 + ((t * 0.5) % 1) * Math.PI * 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(sweepAngle) * 150, Math.sin(sweepAngle) * 150);
+  ctx.strokeStyle = "rgba(56, 232, 255, 0.72)";
+  ctx.lineWidth = 2;
+  ctx.shadowColor = PALETTE.cyanGlow;
+  ctx.shadowBlur = 10;
   ctx.stroke();
   ctx.shadowBlur = 0;
 
@@ -159,15 +177,36 @@ function renderCalibrationFrame(ctx) {
   ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.amberGlow;
   ctx.fillText(
-    `PHASE 01 SCAFFOLD ONLINE  •  ${VIRTUAL_WIDTH}×${VIRTUAL_HEIGHT}  •  v${APP_META.version}`,
+    `PHASE 02 ENGINE ONLINE  •  STATE: ${state.mode}  •  ${VIRTUAL_WIDTH}×${VIRTUAL_HEIGHT}  •  v${APP_META.version}`,
     cx,
     cy + 224
   );
 
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
-  ctx.fillText("Canvas mounted • Design tokens loaded • Ready for Phase 02 Core Loop", cx, h - 46);
+  ctx.fillText(
+    "Fixed-timestep loop active • FSM verified • F3 toggles telemetry • Ready for Phase 03",
+    cx,
+    h - 46
+  );
   ctx.restore();
+
+  // Optional lightweight debug telemetry overlay (F3)
+  if (state.debugOverlay) {
+    ctx.save();
+    ctx.fillStyle = "rgba(7, 10, 15, 0.78)";
+    ctx.strokeStyle = "rgba(56, 232, 255, 0.4)";
+    ctx.lineWidth = 1;
+    ctx.fillRect(42, 42, 240, 82);
+    ctx.strokeRect(42, 42, 240, 82);
+    ctx.font = '500 12px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = PALETTE.cyanGlow;
+    ctx.fillText(`STATE : ${state.mode}`, 56, 62);
+    ctx.fillText(`FPS   : ${state.runtime.fps}`, 56, 80);
+    ctx.fillText(`DPR   : ${state.runtime.dpr.toFixed(2)}`, 56, 98);
+    ctx.fillText(`TIME  : ${state.runtime.elapsedTotal.toFixed(1)}s`, 56, 116);
+    ctx.restore();
+  }
 }
 
 function bootstrap() {
@@ -181,22 +220,67 @@ function bootstrap() {
     throw new Error("Filament Chronograph failed to initialize 2D canvas context.");
   }
 
-  const draw = () => {
-    const dpr = configureCanvas(canvas, ctx);
-    renderCalibrationFrame(ctx);
-    window.__FILAMENT_BOOT__ = Object.freeze({
-      id: APP_META.id,
-      version: APP_META.version,
-      phase: APP_META.phase,
-      state: GAME_STATES.MENU,
-      logicalSize: { width: VIRTUAL_WIDTH, height: VIRTUAL_HEIGHT },
-      backingSize: { width: canvas.width, height: canvas.height },
-      dpr,
-    });
+  const state = createGameState(GAME_STATES.MENU);
+  let metrics = configureCanvas(canvas, ctx, state);
+
+  const loop = createGameLoop({
+    onUpdate(dt) {
+      if (state.mode !== GAME_STATES.PAUSED) {
+        state.runtime.elapsedTotal += dt;
+        state.runtime.frameCount += 1;
+      }
+      if (state.mode === GAME_STATES.PLAYING) {
+        state.session.elapsed += dt;
+      }
+    },
+    onRender() {
+      renderEngineFrame(ctx, state);
+    },
+    onFpsUpdate(fps) {
+      state.runtime.fps = fps;
+    },
+  });
+
+  const handleResize = () => {
+    metrics = configureCanvas(canvas, ctx, state);
+    renderEngineFrame(ctx, state);
   };
 
-  draw();
-  window.addEventListener("resize", draw, { passive: true });
+  const handleKeyDown = (event) => {
+    if (event.repeat) return;
+    if (event.key === "F3") {
+      event.preventDefault();
+      state.toggleDebug();
+    } else if (event.key === "Escape" || event.key === "p" || event.key === "P") {
+      if (state.mode === GAME_STATES.PLAYING) {
+        state.transition(GAME_STATES.PAUSED);
+      } else if (state.mode === GAME_STATES.PAUSED) {
+        state.transition(GAME_STATES.PLAYING);
+      }
+    }
+  };
+
+  window.addEventListener("resize", handleResize, { passive: true });
+  window.addEventListener("keydown", handleKeyDown);
+
+  renderEngineFrame(ctx, state);
+  loop.start();
+
+  window.__FILAMENT_BOOT__ = Object.freeze({
+    id: APP_META.id,
+    version: APP_META.version,
+    phase: APP_META.phase,
+    state: state.mode,
+    logicalSize: { width: metrics.logicalWidth, height: metrics.logicalHeight },
+    backingSize: { width: metrics.backingWidth, height: metrics.backingHeight },
+    dpr: metrics.dpr,
+  });
+
+  window.__FILAMENT_APP__ = Object.freeze({
+    state,
+    loop,
+    getSnapshot: () => state.getSnapshot(),
+  });
 }
 
 if (document.readyState === "loading") {
