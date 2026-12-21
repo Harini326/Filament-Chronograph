@@ -252,6 +252,10 @@ function bootstrap() {
   );
   const fxState = { shake: 0, flash: 0, steamTimer: 0 };
   const overlayEl = document.getElementById("ui-overlay");
+  const srAnnouncer = document.getElementById("sr-announcer");
+  const announce = (msg) => {
+    if (srAnnouncer && msg) srAnnouncer.textContent = msg;
+  };
   let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
 
@@ -277,6 +281,7 @@ function bootstrap() {
     thermalSystem.setPaused(paused);
     if (to === GAME_STATES.WIN) {
       audio.playWin();
+      announce(`Level ${currentLevel.id} complete. Score ${syncEngine.getSnapshot(relaySystem.nodes).score}.`);
       progress.recordWin(
         currentLevel,
         syncEngine.getSnapshot(relaySystem.nodes),
@@ -285,6 +290,9 @@ function bootstrap() {
       );
     } else if (to === GAME_STATES.LOSE) {
       audio.playLose();
+      announce(`Level ${currentLevel.id} failed. ${state.session.loseReason === "THERMAL_MELTDOWN" ? "Thermal meltdown." : "Out of moves."}`);
+    } else if (to === GAME_STATES.PAUSED) {
+      announce("Game paused.");
     }
     syncUi();
   });
@@ -313,6 +321,7 @@ function bootstrap() {
     state.transition(GAME_STATES.PLAYING);
     ui.invalidate();
     syncUi();
+    announce(`Loaded ${currentLevel.code} ${currentLevel.name}. ${currentLevel.moveBudget} moves, ${currentLevel.bpm} BPM.`);
     canvas.focus({ preventScroll: true });
   }
 
@@ -360,6 +369,7 @@ function bootstrap() {
     const result = syncEngine.attemptSync(node, beatClock.getSnapshot(), relaySystem.nodes);
     if (!result.ok) return;
     audio.playSync(result.label);
+    announce(`${node.id} ${result.label}${result.refunded ? ", move refunded" : ""}. ${result.movesLeft} moves remaining.`);
 
     thermalSystem.applySyncOutcome(node, result);
     const snap = syncEngine.getSnapshot(relaySystem.nodes);

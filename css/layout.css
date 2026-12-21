@@ -78,14 +78,42 @@ body {
   text-align: center;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 @media (max-width: 720px) {
   #game-shell {
     padding: 6px;
+    align-content: center;
   }
 
   .lab-stage {
     width: 100%;
     border-radius: var(--radius-sm);
+  }
+}
+
+@media (max-width: 520px) {
+  .lab-stage {
+    max-height: 92dvh;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .lab-stage {
+    border-color: var(--amber-core);
+  }
+  .ui-card {
+    border-width: 2px;
   }
 }
 

@@ -634,8 +634,8 @@ test("HUD formatters and animated feedback effects behave deterministically", ()
   assert.ok(miss.text.includes("-1 MOVE"));
 
   assert.equal(formatThermalBadge({ maxCurrentHeat: 20, overallLevel: THERMAL_LEVELS.NORMAL }).alert, false);
-  assert.equal(formatThermalBadge({ maxCurrentHeat: 72, overallLevel: THERMAL_LEVELS.WARNING }).label, "HEAT WARN");
-  assert.equal(formatThermalBadge({ maxCurrentHeat: 90, overallLevel: THERMAL_LEVELS.CRITICAL }).label, "CRIT HEAT");
+  assert.ok(formatThermalBadge({ maxCurrentHeat: 72, overallLevel: THERMAL_LEVELS.WARNING }).label.includes("HEAT WARN"));
+  assert.ok(formatThermalBadge({ maxCurrentHeat: 90, overallLevel: THERMAL_LEVELS.CRITICAL }).label.includes("CRIT HEAT"));
 
   const fx = createFeedbackEffects();
   fx.spawnCallout(100, 200, "PERFECT!", "#5cffb0", 1.0);

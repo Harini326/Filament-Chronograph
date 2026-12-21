@@ -41,15 +41,15 @@ export function formatThermalBadge(thermalSnap) {
   const level = thermalSnap?.overallLevel ?? THERMAL_LEVELS.NORMAL;
 
   if (level === THERMAL_LEVELS.MELTDOWN) {
-    return { label: "MELTDOWN", value: `${heat}°`, color: PALETTE.heatDanger, ratio: 1, alert: true };
+    return { label: "✖ MELTDOWN", value: `${heat}°`, color: PALETTE.heatDanger, ratio: 1, alert: true };
   }
   if (level === THERMAL_LEVELS.CRITICAL) {
-    return { label: "CRIT HEAT", value: `${heat}°`, color: PALETTE.heatDanger, ratio: Math.min(1, heat / 100), alert: true };
+    return { label: "▲ CRIT HEAT", value: `${heat}°`, color: PALETTE.heatDanger, ratio: Math.min(1, heat / 100), alert: true };
   }
   if (level === THERMAL_LEVELS.WARNING) {
-    return { label: "HEAT WARN", value: `${heat}°`, color: PALETTE.heatWarm, ratio: Math.min(1, heat / 100), alert: true };
+    return { label: "▲ HEAT WARN", value: `${heat}°`, color: PALETTE.heatWarm, ratio: Math.min(1, heat / 100), alert: true };
   }
-  return { label: "ANODE TEMP", value: `${heat}°`, color: PALETTE.syncOk, ratio: Math.min(1, heat / 100), alert: false };
+  return { label: "● ANODE TEMP", value: `${heat}°`, color: PALETTE.syncOk, ratio: Math.min(1, heat / 100), alert: false };
 }
 
 export function createFeedbackEffects() {
