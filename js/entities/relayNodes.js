@@ -432,23 +432,45 @@ export function renderRelayNodes(ctx, system, clockSnapshot) {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Glowing filament core
+    // Glowing filament core (shifts amber/cyan -> warm orange -> crimson with heat)
+    const heat = Math.max(0, Math.min(100, Number(node.heat ?? 0)));
+    const isCritical = heat >= 85;
+    const isWarm = heat >= 65;
     const filamentColor =
-      node.state === NODE_STATES.OVERHEAT
+      isCritical || node.state === NODE_STATES.OVERHEAT
         ? PALETTE.heatDanger
-        : node.synced
-          ? PALETTE.syncOk
-          : isSelected
-            ? PALETTE.amberGlow
-            : PALETTE.cyanGlow;
-    const coreRadius = 6.5 + pulse * 1.6;
+        : isWarm
+          ? PALETTE.heatWarm
+          : node.synced
+            ? PALETTE.syncOk
+            : isSelected
+              ? PALETTE.amberGlow
+              : PALETTE.cyanGlow;
+    const coreRadius = 6.5 + pulse * 1.6 + (isCritical ? 1.8 : 0);
     ctx.beginPath();
     ctx.arc(node.x, node.y, coreRadius, 0, Math.PI * 2);
     ctx.fillStyle = filamentColor;
     ctx.shadowColor = filamentColor;
-    ctx.shadowBlur = isSelected ? 16 : 10;
+    ctx.shadowBlur = isCritical ? 20 : isSelected ? 16 : 10;
     ctx.fill();
     ctx.shadowBlur = 0;
+
+    // Outer glass anode thermal gauge arc when heated
+    if (heat > 2 && !node.synced) {
+      const heatRatio = heat / 100;
+      const start = Math.PI * 0.5 - heatRatio * Math.PI;
+      const end = Math.PI * 0.5 + heatRatio * Math.PI;
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r + 6, start, end);
+      ctx.strokeStyle = isCritical
+        ? PALETTE.heatDanger
+        : isWarm
+          ? PALETTE.heatWarm
+          : "rgba(255, 179, 71, 0.55)";
+      ctx.lineWidth = isCritical ? 3.2 : 2.2;
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
 
     // Subtle glass specular arc
     ctx.beginPath();
@@ -458,16 +480,30 @@ export function renderRelayNodes(ctx, system, clockSnapshot) {
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // Stable ID label plate beneath node (+ compact status indicator)
+    // Stable ID label plate beneath node (+ compact status & thermal indicator)
     ctx.font = '600 11px "Cascadia Mono", "Consolas", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const labelText = node.synced
+      ? `${node.id} ✓`
+      : isCritical
+        ? `${node.id} CRIT`
+        : `${node.id}`;
     ctx.fillStyle = node.synced
       ? PALETTE.syncOk
-      : isSelected
-        ? PALETTE.amberCore
-        : PALETTE.textSecondary;
-    ctx.fillText(node.synced ? `${node.id} ✓` : node.id, node.x, node.y + r + 24);
+      : isCritical
+        ? PALETTE.heatDanger
+        : isWarm
+          ? PALETTE.heatWarm
+          : isSelected
+            ? PALETTE.amberCore
+            : PALETTE.textSecondary;
+    ctx.fillText(labelText, node.x, node.y + r + 24);
+    if (!node.synced && heat >= 15) {
+      ctx.font = '600 9px "Cascadia Mono", "Consolas", monospace';
+      ctx.fillStyle = isCritical ? PALETTE.heatDanger : isWarm ? PALETTE.heatWarm : PALETTE.textMuted;
+      ctx.fillText(`${Math.round(heat)}°`, node.x, node.y + r + 38);
+    }
   }
   ctx.restore();
 }

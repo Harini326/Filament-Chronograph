@@ -7,8 +7,8 @@ export const APP_META = Object.freeze({
   id: "G0724",
   title: "Filament Chronograph",
   subtitle: "Vacuum Tube Synchronization Lab",
-  version: "0.8.0",
-  phase: 8,
+  version: "0.9.0",
+  phase: 9,
 });
 
 export const VIRTUAL_WIDTH = 1280;

@@ -113,6 +113,9 @@ export function createSyncEngine(options = {}) {
       if (node.synced) {
         return { ok: false, reason: "ALREADY_SYNCED", nodeId: node.id };
       }
+      if (options.enforceThermal && Number(node.heat ?? 0) >= Number(options.criticalHeat ?? 85)) {
+        return { ok: false, reason: "CRITICAL_HEAT", nodeId: node.id, heat: node.heat };
+      }
       if (movesLeft <= 0) {
         status = ROUND_STATUS.LOST;
         loseReason = "OUT_OF_MOVES";

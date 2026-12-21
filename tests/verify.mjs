@@ -50,6 +50,11 @@ import {
   evaluateNodeTiming,
 } from "../js/engine/syncEngine.js";
 import {
+  THERMAL_LEVELS,
+  classifyHeatLevel,
+  createThermalSystem,
+} from "../js/engine/thermalSystem.js";
+import {
   computeDialTickPositions,
   computeNeedleTip,
   computeWindowArc,
@@ -545,4 +550,51 @@ test("sync engine detects move budget exhaustion and prevents extra moves", () =
   assert.equal(engine.getSnapshot(sys.nodes).movesLeft, 2);
 });
 
-console.log(`\nALL ${passed} PHASE 8 TESTS PASSED`);
+// 11. Thermal hazard system (Phase 9)
+test("thermal system accumulates heat, cools synced nodes, pauses cleanly, and enforces critical lock", () => {
+  const sys = createRelaySystem();
+  const thermal = createThermalSystem({ heatRate: 5, selectedHeatBonus: 5, coolRate: 10, missHeatSpike: 25, exactCoolBonus: 20 });
+  const nodeA = sys.getNode("RELAY-A");
+  const nodeB = sys.getNode("RELAY-B");
+
+  assert.equal(classifyHeatLevel(0), THERMAL_LEVELS.NORMAL);
+  assert.equal(classifyHeatLevel(70), THERMAL_LEVELS.WARNING);
+  assert.equal(classifyHeatLevel(90), THERMAL_LEVELS.CRITICAL);
+  assert.equal(classifyHeatLevel(100), THERMAL_LEVELS.MELTDOWN);
+
+  // Selected node A heats at 10/s, background node B heats at (5 - 0.6) = 4.4/s
+  thermal.update(sys.nodes, 2, { active: true, selectedId: "RELAY-A" });
+  assert.ok(Math.abs(nodeA.heat - 20) < 1e-5);
+  assert.ok(nodeB.heat > 0 && nodeB.heat < nodeA.heat);
+
+  // Pause must freeze thermal simulation
+  const frozenHeat = nodeA.heat;
+  thermal.setPaused(true);
+  thermal.update(sys.nodes, 5, { active: true, selectedId: "RELAY-A" });
+  assert.equal(nodeA.heat, frozenHeat);
+  thermal.setPaused(false);
+
+  // PERFECT sync cools, MISS spikes
+  thermal.applySyncOutcome(nodeA, { ok: true, grade: SYNC_GRADES.EXACT });
+  assert.equal(nodeA.heat, 0);
+  thermal.applySyncOutcome(nodeB, { ok: true, grade: SYNC_GRADES.MISS });
+  assert.ok(nodeB.heat >= 30);
+
+  // Critical temperature blocks synchronization in both thermalSystem and syncEngine
+  nodeA.heat = 90;
+  assert.equal(thermal.canSyncNode(nodeA).allowed, false);
+  assert.equal(thermal.canSyncNode(nodeA).reason, "CRITICAL_HEAT");
+  const strictEngine = createSyncEngine({ moveBudget: 4, enforceThermal: true });
+  const blocked = strictEngine.attemptSync(nodeA, { phase: 0, beatInterval: 0.5, elapsed: 1 }, sys.nodes);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, "CRITICAL_HEAT");
+  assert.equal(strictEngine.getSnapshot(sys.nodes).movesLeft, 4);
+
+  // Meltdown triggers loss snapshot
+  nodeA.heat = 95;
+  const snap = thermal.update(sys.nodes, 2, { active: true, selectedId: "RELAY-A" });
+  assert.equal(snap.meltdown, true);
+  assert.equal(snap.meltedNodeId, "RELAY-A");
+});
+
+console.log(`\nALL ${passed} PHASE 9 TESTS PASSED`);

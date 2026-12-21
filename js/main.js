@@ -17,6 +17,7 @@ import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
 import { createBeatClock } from "./engine/beatClock.js";
 import { ROUND_STATUS, createSyncEngine } from "./engine/syncEngine.js";
+import { createThermalSystem } from "./engine/thermalSystem.js";
 import { renderChronograph } from "./entities/chronograph.js";
 import {
   createRelaySystem,
@@ -114,7 +115,7 @@ function renderStatusHud(ctx, syncSnap, stateMode) {
   ctx.restore();
 }
 
-function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine) {
+function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
@@ -123,12 +124,13 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, 
   const clock = beatClock.getSnapshot();
   const selectedNode = relaySystem.getSelectedNode();
   const syncSnap = syncEngine.getSnapshot(relaySystem.nodes);
+  const thermSnap = thermalSystem.getSnapshot(relaySystem.nodes);
   const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy + 16, 176);
 
-  // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere
+  // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere & heat tint
   backdrop.render(ctx, t, {
     pulse: clock.pulse,
-    heat: state.session.peakHeat / 100,
+    heat: thermSnap.maxCurrentHeat / 100,
   });
 
   // Phase 7 animated conduits linking relay nodes to the master chronograph
@@ -158,10 +160,14 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, 
   ctx.fillStyle = PALETTE.cyanGlow;
   ctx.fillText(`${APP_META.id}  •  ${APP_META.title.toUpperCase()}  •  v${APP_META.version}`, cx, 114);
 
-  // Feedback readout for last sync attempt
+  // Feedback readout for last sync attempt or thermal lock notice
   const last = syncSnap.lastResult;
   const feedbackAge = last ? Math.max(0, clock.elapsed - last.timestamp) : 99;
-  if (last && feedbackAge < 2.8) {
+  if (lastNotice && clock.elapsed < lastNotice.expiresAt) {
+    ctx.font = '700 15px "Cascadia Mono", "Consolas", monospace';
+    ctx.fillStyle = lastNotice.color;
+    ctx.fillText(lastNotice.text, cx, 582);
+  } else if (last && feedbackAge < 2.8) {
     const sign = last.signedMs >= 0 ? "+" : "";
     const color =
       last.label === "PERFECT"
@@ -262,19 +268,25 @@ function bootstrap() {
   const backdrop = createLabBackdrop();
   const beatClock = createBeatClock({ bpm: 84, beatsPerMeasure: 4 });
   const relaySystem = createRelaySystem();
-  const syncEngine = createSyncEngine({ moveBudget: DEFAULT_MOVE_BUDGET });
+  const syncEngine = createSyncEngine({ moveBudget: DEFAULT_MOVE_BUDGET, enforceThermal: true });
+  const thermalSystem = createThermalSystem({ heatRate: 1.6, selectedHeatBonus: 1.4, missHeatSpike: 24 });
+  let lastNotice = null;
   let metrics = configureCanvas(canvas, ctx, state);
 
   syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
 
   state.subscribe(({ to }) => {
-    beatClock.setPaused(to === GAME_STATES.PAUSED);
+    const paused = to === GAME_STATES.PAUSED;
+    beatClock.setPaused(paused);
+    thermalSystem.setPaused(paused);
   });
 
   function restartRound() {
     relaySystem.resetNodes();
     syncEngine.reset({ moveBudget: DEFAULT_MOVE_BUDGET });
+    thermalSystem.reset(relaySystem.nodes);
     beatClock.reset(84);
+    lastNotice = null;
     state.resetSession(state.session.levelId);
     syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
     state.transition(GAME_STATES.PLAYING);
@@ -283,14 +295,31 @@ function bootstrap() {
   function triggerSync() {
     if (state.mode !== GAME_STATES.PLAYING) return;
     const node = relaySystem.getSelectedNode();
+    const thermalGate = thermalSystem.canSyncNode(node);
+    if (!thermalGate.allowed) {
+      if (thermalGate.reason === "CRITICAL_HEAT") {
+        lastNotice = {
+          text: `${node.id}: CRITICAL HEAT (${Math.round(node.heat)}°) — SYNC LOCKED`,
+          color: PALETTE.heatDanger,
+          expiresAt: beatClock.getSnapshot().elapsed + 2.4,
+        };
+      }
+      return;
+    }
+
     const result = syncEngine.attemptSync(node, beatClock.getSnapshot(), relaySystem.nodes);
     if (!result.ok) return;
 
+    thermalSystem.applySyncOutcome(node, result);
     const snap = syncEngine.getSnapshot(relaySystem.nodes);
+    const thermSnap = thermalSystem.getSnapshot(relaySystem.nodes);
     syncSessionToState(state, snap);
+    state.session.peakHeat = thermSnap.peakHeat;
     relaySystem.update(beatClock.getSnapshot());
 
-    if (result.status === ROUND_STATUS.WON) {
+    if (thermSnap.meltdown) {
+      state.transition(GAME_STATES.LOSE, { loseReason: "THERMAL_MELTDOWN" });
+    } else if (result.status === ROUND_STATUS.WON) {
       state.transition(GAME_STATES.WIN);
     } else if (result.status === ROUND_STATUS.LOST) {
       state.transition(GAME_STATES.LOSE, { loseReason: result.loseReason });
@@ -361,6 +390,14 @@ function bootstrap() {
         state.runtime.elapsedTotal += dt;
         state.runtime.frameCount += 1;
         beatClock.update(dt);
+        const thermSnap = thermalSystem.update(relaySystem.nodes, dt, {
+          active: state.mode === GAME_STATES.PLAYING,
+          selectedId: relaySystem.getSelectedId(),
+        });
+        state.session.peakHeat = thermSnap.peakHeat;
+        if (state.mode === GAME_STATES.PLAYING && thermSnap.meltdown) {
+          state.transition(GAME_STATES.LOSE, { loseReason: "THERMAL_MELTDOWN" });
+        }
         relaySystem.update(beatClock.getSnapshot());
         backdrop.update(dt, state.runtime.elapsedTotal);
       }
@@ -369,7 +406,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -378,7 +415,7 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
   };
 
   canvas.addEventListener("wheel", handleWheel, { passive: false });
@@ -388,7 +425,7 @@ function bootstrap() {
     input.destroy();
   }, { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem, syncEngine, thermalSystem, lastNotice);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -408,6 +445,7 @@ function bootstrap() {
     beatClock,
     relaySystem,
     syncEngine,
+    thermalSystem,
     triggerSync,
     restartRound,
     getSnapshot: () => ({
@@ -415,6 +453,7 @@ function bootstrap() {
       clock: beatClock.getSnapshot(),
       relays: relaySystem.getSnapshot(),
       sync: syncEngine.getSnapshot(relaySystem.nodes),
+      thermal: thermalSystem.getSnapshot(relaySystem.nodes),
     }),
   });
 }
