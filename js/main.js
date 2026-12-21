@@ -17,6 +17,11 @@ import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
 import { createBeatClock } from "./engine/beatClock.js";
 import { renderChronograph } from "./entities/chronograph.js";
+import {
+  createRelaySystem,
+  renderConduits,
+  renderRelayNodes,
+} from "./entities/relayNodes.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
 
 function configureCanvas(canvas, ctx, state) {
@@ -30,20 +35,23 @@ function configureCanvas(canvas, ctx, state) {
   return metrics;
 }
 
-function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
+function renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
   const cy = h * 0.46;
   const t = state.runtime.elapsedTotal;
   const clock = beatClock.getSnapshot();
-  const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy, 170);
+  const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy + 16, 176);
 
   // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere
   backdrop.render(ctx, t, {
     pulse: clock.pulse,
     heat: state.session.peakHeat / 100,
   });
+
+  // Phase 7 animated conduits linking relay nodes to the master chronograph
+  renderConduits(ctx, relaySystem, clock);
 
   // Phase 6 reusable tungsten-glow chronograph dial (driven by beatClock)
   renderChronograph(ctx, clock, {
@@ -52,6 +60,9 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
     radius: 176,
     label: "MASTER CHRONOGRAPH",
   });
+
+  // Phase 7 selectable vacuum-tube relay nodes
+  renderRelayNodes(ctx, relaySystem, clock);
 
   // Title typography positioned cleanly above/below the dial
   ctx.save();
@@ -69,10 +80,11 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
   ctx.fillText(APP_META.title.toUpperCase(), cx, 104);
   ctx.shadowBlur = 0;
 
+  const selectedNode = relaySystem.getSelectedNode();
   ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.amberGlow;
   ctx.fillText(
-    `PHASE 06 CHRONOGRAPH ONLINE  •  ${clock.bpm} BPM  •  BEAT ${clock.measureBeat}/${clock.beatsPerMeasure}  •  v${APP_META.version}`,
+    `PHASE 07 RELAYS ONLINE  •  SELECTED: ${selectedNode ? selectedNode.id : "NONE"}  •  ${clock.bpm} BPM  •  v${APP_META.version}`,
     cx,
     576
   );
@@ -80,7 +92,7 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Tungsten-glow dial synced to master beat • Ready for Phase 07 Relay Nodes",
+    "Click or press 1–3 / Tab to select relay nodes • Ready for Phase 08 Sync Mechanics",
     cx,
     h - 27
   );
@@ -91,7 +103,10 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
     ctx.save();
     const px = input.pointer.x;
     const py = input.pointer.y;
-    const color = pointerOnDial ? PALETTE.amberGlow : "rgba(56, 232, 255, 0.55)";
+    const color =
+      relaySystem.getHoveredId() || pointerOnDial
+        ? PALETTE.amberGlow
+        : "rgba(56, 232, 255, 0.55)";
     ctx.beginPath();
     ctx.arc(px, py, input.pointer.down ? 11 : 8, 0, Math.PI * 2);
     ctx.strokeStyle = color;
@@ -106,8 +121,8 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
     ctx.fillStyle = "rgba(7, 10, 15, 0.78)";
     ctx.strokeStyle = "rgba(56, 232, 255, 0.4)";
     ctx.lineWidth = 1;
-    ctx.fillRect(136, 42, 252, 136);
-    ctx.strokeRect(136, 42, 252, 136);
+    ctx.fillRect(136, 42, 252, 154);
+    ctx.strokeRect(136, 42, 252, 154);
     ctx.font = '500 12px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = PALETTE.cyanGlow;
     ctx.fillText(`STATE : ${state.mode}`, 150, 62);
@@ -125,6 +140,11 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
       152
     );
     ctx.fillText(`NEXT  : ${clock.nextBeatTime.toFixed(2)}s`, 150, 170);
+    ctx.fillText(
+      `NODE  : ${selectedNode ? selectedNode.id : "NONE"} (H:${relaySystem.getHoveredId() ?? "-"})`,
+      150,
+      188
+    );
     ctx.restore();
   }
 }
@@ -143,6 +163,7 @@ function bootstrap() {
   const state = createGameState(GAME_STATES.MENU);
   const backdrop = createLabBackdrop();
   const beatClock = createBeatClock({ bpm: 84, beatsPerMeasure: 4 });
+  const relaySystem = createRelaySystem();
   let metrics = configureCanvas(canvas, ctx, state);
 
   state.subscribe(({ to }) => {
@@ -150,9 +171,22 @@ function bootstrap() {
   });
 
   const input = createInputManager(canvas, {
+    onPointerMove(ev) {
+      relaySystem.updateHover(ev.x, ev.y);
+    },
+    onClick(ev) {
+      relaySystem.selectAt(ev.x, ev.y);
+    },
     onAction(action) {
       if (action === "debug") {
         state.toggleDebug();
+      } else if (action === "nextNode") {
+        relaySystem.cycleSelection(1);
+      } else if (action === "prevNode") {
+        relaySystem.cycleSelection(-1);
+      } else if (action.startsWith("select")) {
+        const idx = Number(action.slice(6)) - 1;
+        relaySystem.selectByIndex(idx);
       } else if (action === "pause") {
         if (state.mode === GAME_STATES.PLAYING) {
           state.transition(GAME_STATES.PAUSED);
@@ -169,6 +203,7 @@ function bootstrap() {
         state.runtime.elapsedTotal += dt;
         state.runtime.frameCount += 1;
         beatClock.update(dt);
+        relaySystem.update(beatClock.getSnapshot());
         backdrop.update(dt, state.runtime.elapsedTotal);
       }
       if (state.mode === GAME_STATES.PLAYING) {
@@ -176,7 +211,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input, beatClock);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -185,13 +220,13 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input, beatClock);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
   };
 
   window.addEventListener("resize", handleResize, { passive: true });
   window.addEventListener("beforeunload", () => input.destroy(), { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input, beatClock);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock, relaySystem);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -209,9 +244,11 @@ function bootstrap() {
     loop,
     input,
     beatClock,
+    relaySystem,
     getSnapshot: () => ({
       ...state.getSnapshot(),
       clock: beatClock.getSnapshot(),
+      relays: relaySystem.getSnapshot(),
     }),
   });
 }

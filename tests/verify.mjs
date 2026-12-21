@@ -49,6 +49,13 @@ import {
   computeWindowArc,
   phaseToAngle,
 } from "../js/entities/chronograph.js";
+import {
+  NODE_STATES,
+  buildConnections,
+  computeConduitPulse,
+  createRelayNode,
+  createRelaySystem,
+} from "../js/entities/relayNodes.js";
 import { createDustMotes, updateDustMotes } from "../js/render/labBackdrop.js";
 
 let passed = 0;
@@ -396,4 +403,57 @@ test("chronograph dial helpers map phase to angles, arcs, needle tips, and ticks
   assert.ok(Math.abs(ticks[0].y2 + 100) < 1e-6);
 });
 
-console.log(`\nALL ${passed} PHASE 6 TESTS PASSED`);
+// 9. Relay nodes & conduit pulses
+test("relay node creation validates positions, stable IDs, and connection deduplication", () => {
+  const n = createRelayNode({ id: "N-ALPHA", x: 300, y: 200, radius: 34, targetPhase: 1.25 });
+  assert.equal(n.id, "N-ALPHA");
+  assert.equal(n.targetPhase, 0.25);
+  assert.equal(n.state, NODE_STATES.IDLE);
+
+  assert.throws(() => createRelayNode({ x: -10, y: 200 }));
+  assert.throws(() => createRelayNode({ x: 200, y: 900 }));
+  assert.throws(() => createRelayNode({ x: 200, y: 200, radius: 4 }));
+
+  const nodes = [
+    createRelayNode({ id: "A", x: 200, y: 200 }),
+    createRelayNode({ id: "B", x: 400, y: 200 }),
+  ];
+  const conns = buildConnections(
+    [
+      { from: "A", to: "B" },
+      { from: "B", to: "A" },
+      { from: "A", to: "MISSING" },
+      { from: "A", to: "A" },
+      { from: "B", to: "MASTER" },
+    ],
+    nodes
+  );
+  assert.equal(conns.length, 2);
+});
+
+test("relay system handles deterministic pulses, hover, and pointer selection", () => {
+  const sys = createRelaySystem();
+  assert.equal(sys.nodes.length, 3);
+  assert.equal(sys.getSelectedId(), "RELAY-A");
+
+  const p1 = computeConduitPulse(0, 0, 100, 200, 0.25, 0);
+  assert.deepEqual(p1, { t: 0.25, x: 25, y: 50 });
+  assert.deepEqual(p1, computeConduitPulse(0, 0, 100, 200, 0.25, 0));
+
+  sys.update({ phase: 0.5 });
+  assert.ok(Math.abs(sys.getNode("RELAY-B").currentPhase - 0.62) < 1e-6);
+
+  const hit = sys.updateHover(990, 356);
+  assert.equal(hit?.id, "RELAY-C");
+  assert.equal(sys.getNode("RELAY-C").state, NODE_STATES.HOVER);
+
+  const picked = sys.selectAt(990, 356);
+  assert.equal(picked?.id, "RELAY-C");
+  assert.equal(sys.getSelectedId(), "RELAY-C");
+  assert.equal(sys.getNode("RELAY-C").state, NODE_STATES.SELECTED);
+
+  sys.cycleSelection(1);
+  assert.equal(sys.getSelectedId(), "RELAY-A");
+});
+
+console.log(`\nALL ${passed} PHASE 7 TESTS PASSED`);
