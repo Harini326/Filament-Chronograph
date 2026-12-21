@@ -36,6 +36,13 @@ import {
 } from "../js/core/geometry.js";
 import { createInputManager, mapKeyToAction } from "../js/core/input.js";
 import { canTransition, createGameState } from "../js/core/state.js";
+import {
+  TIMING_ACCURACY,
+  bpmToBeatInterval,
+  classifyTiming,
+  createBeatClock,
+  measurePhaseDeviation,
+} from "../js/engine/beatClock.js";
 import { createDustMotes, updateDustMotes } from "../js/render/labBackdrop.js";
 
 let passed = 0;
@@ -298,4 +305,69 @@ test("input manager maps actions, suppresses repeat duplicates, and cleans up", 
   }
 });
 
-console.log(`\nALL ${passed} PHASE 4 TESTS PASSED`);
+// 7. Master Beat Clock & split timing
+test("beat clock converts BPM, wraps phase deviation, and classifies early/perfect/late", () => {
+  assert.equal(bpmToBeatInterval(120), 0.5);
+  assert.throws(() => bpmToBeatInterval(0));
+  assert.throws(() => bpmToBeatInterval(-60));
+
+  assert.ok(Math.abs(measurePhaseDeviation(0.95, 0) - -0.05) < 1e-6);
+  assert.ok(Math.abs(measurePhaseDeviation(0.05, 0) - 0.05) < 1e-6);
+  assert.ok(Math.abs(measurePhaseDeviation(0.22, 0.25) - -0.03) < 1e-6);
+
+  const exact = classifyTiming(0.02, 0.5, { exact: 0.05, good: 0.12 });
+  assert.equal(exact.accuracy, TIMING_ACCURACY.PERFECT);
+  assert.equal(exact.grade, SYNC_GRADES.EXACT);
+  assert.equal(exact.signedMs, 10);
+
+  const earlyGood = classifyTiming(-0.08, 0.5, { exact: 0.05, good: 0.12 });
+  assert.equal(earlyGood.accuracy, TIMING_ACCURACY.EARLY);
+  assert.equal(earlyGood.grade, SYNC_GRADES.GOOD);
+  assert.equal(earlyGood.signedMs, -40);
+
+  const lateMiss = classifyTiming(0.2, 0.5, { exact: 0.05, good: 0.12 });
+  assert.equal(lateMiss.accuracy, TIMING_ACCURACY.LATE);
+  assert.equal(lateMiss.grade, SYNC_GRADES.MISS);
+  assert.equal(lateMiss.signedMs, 100);
+});
+
+test("beat clock advances deterministically, handles pause/resume without jumps, and records splits", () => {
+  const c1 = createBeatClock({ bpm: 120, beatsPerMeasure: 4 });
+  const c2 = createBeatClock({ bpm: 120, beatsPerMeasure: 4 });
+
+  // 30 ticks at 1/60s = 0.5s = exactly 1 beat at 120 BPM
+  let beatCrossings = 0;
+  for (let i = 0; i < 30; i += 1) {
+    const res1 = c1.update(FIXED_DT);
+    c2.update(FIXED_DT);
+    if (res1.crossedBeat) beatCrossings += 1;
+  }
+
+  assert.equal(beatCrossings, 1);
+  assert.deepEqual(c1.getSnapshot(), c2.getSnapshot());
+  assert.equal(c1.getSnapshot().beatIndex, 1);
+  assert.ok(Math.abs(c1.getSnapshot().elapsed - 0.5) < 1e-6);
+  assert.ok(Math.abs(c1.getNextBeatTime() - 1.0) < 1e-4);
+
+  // Pause must freeze elapsed, beatIndex, and phase with zero jump on resume
+  const beforePause = c1.getSnapshot();
+  c1.pause();
+  for (let i = 0; i < 60; i += 1) c1.update(FIXED_DT);
+  assert.equal(c1.getSnapshot().elapsed, beforePause.elapsed);
+  assert.equal(c1.getSnapshot().beatIndex, beforePause.beatIndex);
+  c1.resume();
+  c1.update(0.25);
+  assert.ok(Math.abs(c1.getSnapshot().phase - 0.5) < 1e-6);
+
+  const split = c1.recordSplit("NODE A", 0.5);
+  assert.equal(split.accuracy, TIMING_ACCURACY.PERFECT);
+  assert.equal(split.grade, SYNC_GRADES.EXACT);
+  assert.equal(c1.getSplits().length, 1);
+
+  c1.reset(60);
+  assert.equal(c1.getSnapshot().elapsed, 0);
+  assert.equal(c1.getSnapshot().bpm, 60);
+  assert.equal(c1.getSplits().length, 0);
+});
+
+console.log(`\nALL ${passed} PHASE 5 TESTS PASSED`);

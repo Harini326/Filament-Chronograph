@@ -15,6 +15,7 @@ import { isPointInCircle } from "./core/geometry.js";
 import { createInputManager } from "./core/input.js";
 import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
+import { createBeatClock } from "./engine/beatClock.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
 
 function configureCanvas(canvas, ctx, state) {
@@ -28,17 +29,18 @@ function configureCanvas(canvas, ctx, state) {
   return metrics;
 }
 
-function renderEngineFrame(ctx, state, backdrop, input) {
+function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
   const cy = h * 0.46;
   const t = state.runtime.elapsedTotal;
+  const clock = beatClock.getSnapshot();
   const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy, 170);
 
-  // Phase 3 offscreen-cached vacuum tube laboratory backdrop + live atmosphere
+  // Phase 3 offscreen-cached vacuum tube laboratory backdrop + beat-synced atmosphere
   backdrop.render(ctx, t, {
-    pulse: Math.max(0, Math.sin(t * 2.2) * 0.35),
+    pulse: clock.pulse,
     heat: state.session.peakHeat / 100,
   });
 
@@ -70,8 +72,8 @@ function renderEngineFrame(ctx, state, backdrop, input) {
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Live engine sweep needle confirming stable rAF loop
-  const sweepAngle = -Math.PI * 0.5 + ((t * 0.5) % 1) * Math.PI * 2;
+  // Live engine sweep needle locked to the Master Beat Clock phase
+  const sweepAngle = -Math.PI * 0.5 + clock.phase * Math.PI * 2;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(Math.cos(sweepAngle) * 150, Math.sin(sweepAngle) * 150);
@@ -122,7 +124,7 @@ function renderEngineFrame(ctx, state, backdrop, input) {
   ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.amberGlow;
   ctx.fillText(
-    `PHASE 04 INPUT ONLINE  •  STATE: ${state.mode}  •  ${VIRTUAL_WIDTH}×${VIRTUAL_HEIGHT}  •  v${APP_META.version}`,
+    `PHASE 05 CLOCK ONLINE  •  ${clock.bpm} BPM  •  BEAT ${clock.measureBeat}/${clock.beatsPerMeasure}  •  v${APP_META.version}`,
     cx,
     cy + 218
   );
@@ -130,7 +132,7 @@ function renderEngineFrame(ctx, state, backdrop, input) {
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Unified keyboard/pointer input • Virtual hit-testing active • Ready for Phase 05",
+    "Master beat clock active • Split-timing core verified • Ready for Phase 06",
     cx,
     h - 27
   );
@@ -156,8 +158,8 @@ function renderEngineFrame(ctx, state, backdrop, input) {
     ctx.fillStyle = "rgba(7, 10, 15, 0.78)";
     ctx.strokeStyle = "rgba(56, 232, 255, 0.4)";
     ctx.lineWidth = 1;
-    ctx.fillRect(136, 42, 252, 100);
-    ctx.strokeRect(136, 42, 252, 100);
+    ctx.fillRect(136, 42, 252, 136);
+    ctx.strokeRect(136, 42, 252, 136);
     ctx.font = '500 12px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = PALETTE.cyanGlow;
     ctx.fillText(`STATE : ${state.mode}`, 150, 62);
@@ -169,6 +171,12 @@ function renderEngineFrame(ctx, state, backdrop, input) {
       150,
       134
     );
+    ctx.fillText(
+      `BEAT  : ${clock.beatIndex + 1} (${Math.round(clock.phase * 100)}%) ${clock.bpm}BPM`,
+      150,
+      152
+    );
+    ctx.fillText(`NEXT  : ${clock.nextBeatTime.toFixed(2)}s`, 150, 170);
     ctx.restore();
   }
 }
@@ -186,7 +194,12 @@ function bootstrap() {
 
   const state = createGameState(GAME_STATES.MENU);
   const backdrop = createLabBackdrop();
+  const beatClock = createBeatClock({ bpm: 84, beatsPerMeasure: 4 });
   let metrics = configureCanvas(canvas, ctx, state);
+
+  state.subscribe(({ to }) => {
+    beatClock.setPaused(to === GAME_STATES.PAUSED);
+  });
 
   const input = createInputManager(canvas, {
     onAction(action) {
@@ -207,6 +220,7 @@ function bootstrap() {
       if (state.mode !== GAME_STATES.PAUSED) {
         state.runtime.elapsedTotal += dt;
         state.runtime.frameCount += 1;
+        beatClock.update(dt);
         backdrop.update(dt, state.runtime.elapsedTotal);
       }
       if (state.mode === GAME_STATES.PLAYING) {
@@ -214,7 +228,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop, input);
+      renderEngineFrame(ctx, state, backdrop, input, beatClock);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -223,13 +237,13 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop, input);
+    renderEngineFrame(ctx, state, backdrop, input, beatClock);
   };
 
   window.addEventListener("resize", handleResize, { passive: true });
   window.addEventListener("beforeunload", () => input.destroy(), { once: true });
 
-  renderEngineFrame(ctx, state, backdrop, input);
+  renderEngineFrame(ctx, state, backdrop, input, beatClock);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -246,7 +260,11 @@ function bootstrap() {
     state,
     loop,
     input,
-    getSnapshot: () => state.getSnapshot(),
+    beatClock,
+    getSnapshot: () => ({
+      ...state.getSnapshot(),
+      clock: beatClock.getSnapshot(),
+    }),
   });
 }
 
