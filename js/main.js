@@ -11,6 +11,8 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from "./core/constants.js";
+import { isPointInCircle } from "./core/geometry.js";
+import { createInputManager } from "./core/input.js";
 import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
@@ -26,12 +28,13 @@ function configureCanvas(canvas, ctx, state) {
   return metrics;
 }
 
-function renderEngineFrame(ctx, state, backdrop) {
+function renderEngineFrame(ctx, state, backdrop, input) {
   const w = VIRTUAL_WIDTH;
   const h = VIRTUAL_HEIGHT;
   const cx = w * 0.5;
   const cy = h * 0.46;
   const t = state.runtime.elapsedTotal;
+  const pointerOnDial = input.pointer.inside && isPointInCircle(input.pointer.x, input.pointer.y, cx, cy, 170);
 
   // Phase 3 offscreen-cached vacuum tube laboratory backdrop + live atmosphere
   backdrop.render(ctx, t, {
@@ -119,7 +122,7 @@ function renderEngineFrame(ctx, state, backdrop) {
   ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.amberGlow;
   ctx.fillText(
-    `PHASE 03 LAB ONLINE  •  STATE: ${state.mode}  •  ${VIRTUAL_WIDTH}×${VIRTUAL_HEIGHT}  •  v${APP_META.version}`,
+    `PHASE 04 INPUT ONLINE  •  STATE: ${state.mode}  •  ${VIRTUAL_WIDTH}×${VIRTUAL_HEIGHT}  •  v${APP_META.version}`,
     cx,
     cy + 218
   );
@@ -127,11 +130,25 @@ function renderEngineFrame(ctx, state, backdrop) {
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Vacuum rack backdrop cached • Ambient tungsten/cyan lighting active • Ready for Phase 04",
+    "Unified keyboard/pointer input • Virtual hit-testing active • Ready for Phase 05",
     cx,
     h - 27
   );
   ctx.restore();
+
+  // Subtle interactive dial reticle confirming virtual coordinate mapping
+  if (input.pointer.inside) {
+    ctx.save();
+    const px = input.pointer.x;
+    const py = input.pointer.y;
+    const color = pointerOnDial ? PALETTE.amberGlow : "rgba(56, 232, 255, 0.55)";
+    ctx.beginPath();
+    ctx.arc(px, py, input.pointer.down ? 11 : 8, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Optional lightweight debug telemetry overlay (F3)
   if (state.debugOverlay) {
@@ -139,14 +156,19 @@ function renderEngineFrame(ctx, state, backdrop) {
     ctx.fillStyle = "rgba(7, 10, 15, 0.78)";
     ctx.strokeStyle = "rgba(56, 232, 255, 0.4)";
     ctx.lineWidth = 1;
-    ctx.fillRect(136, 42, 240, 82);
-    ctx.strokeRect(136, 42, 240, 82);
+    ctx.fillRect(136, 42, 252, 100);
+    ctx.strokeRect(136, 42, 252, 100);
     ctx.font = '500 12px "Cascadia Mono", "Consolas", monospace';
     ctx.fillStyle = PALETTE.cyanGlow;
     ctx.fillText(`STATE : ${state.mode}`, 150, 62);
     ctx.fillText(`FPS   : ${state.runtime.fps}`, 150, 80);
     ctx.fillText(`DPR   : ${state.runtime.dpr.toFixed(2)}`, 150, 98);
     ctx.fillText(`TIME  : ${state.runtime.elapsedTotal.toFixed(1)}s`, 150, 116);
+    ctx.fillText(
+      `PTR   : ${Math.round(input.pointer.x)},${Math.round(input.pointer.y)}${pointerOnDial ? " [DIAL]" : ""}`,
+      150,
+      134
+    );
     ctx.restore();
   }
 }
@@ -166,6 +188,20 @@ function bootstrap() {
   const backdrop = createLabBackdrop();
   let metrics = configureCanvas(canvas, ctx, state);
 
+  const input = createInputManager(canvas, {
+    onAction(action) {
+      if (action === "debug") {
+        state.toggleDebug();
+      } else if (action === "pause") {
+        if (state.mode === GAME_STATES.PLAYING) {
+          state.transition(GAME_STATES.PAUSED);
+        } else if (state.mode === GAME_STATES.PAUSED) {
+          state.transition(GAME_STATES.PLAYING);
+        }
+      }
+    },
+  });
+
   const loop = createGameLoop({
     onUpdate(dt) {
       if (state.mode !== GAME_STATES.PAUSED) {
@@ -178,7 +214,7 @@ function bootstrap() {
       }
     },
     onRender() {
-      renderEngineFrame(ctx, state, backdrop);
+      renderEngineFrame(ctx, state, backdrop, input);
     },
     onFpsUpdate(fps) {
       state.runtime.fps = fps;
@@ -187,27 +223,13 @@ function bootstrap() {
 
   const handleResize = () => {
     metrics = configureCanvas(canvas, ctx, state);
-    renderEngineFrame(ctx, state, backdrop);
-  };
-
-  const handleKeyDown = (event) => {
-    if (event.repeat) return;
-    if (event.key === "F3") {
-      event.preventDefault();
-      state.toggleDebug();
-    } else if (event.key === "Escape" || event.key === "p" || event.key === "P") {
-      if (state.mode === GAME_STATES.PLAYING) {
-        state.transition(GAME_STATES.PAUSED);
-      } else if (state.mode === GAME_STATES.PAUSED) {
-        state.transition(GAME_STATES.PLAYING);
-      }
-    }
+    renderEngineFrame(ctx, state, backdrop, input);
   };
 
   window.addEventListener("resize", handleResize, { passive: true });
-  window.addEventListener("keydown", handleKeyDown);
+  window.addEventListener("beforeunload", () => input.destroy(), { once: true });
 
-  renderEngineFrame(ctx, state, backdrop);
+  renderEngineFrame(ctx, state, backdrop, input);
   loop.start();
 
   window.__FILAMENT_BOOT__ = Object.freeze({
@@ -223,6 +245,7 @@ function bootstrap() {
   window.__FILAMENT_APP__ = Object.freeze({
     state,
     loop,
+    input,
     getSnapshot: () => state.getSnapshot(),
   });
 }

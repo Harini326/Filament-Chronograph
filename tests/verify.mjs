@@ -23,6 +23,18 @@ import {
   computeDprMetrics,
   createStepAccumulator,
 } from "../js/core/loop.js";
+import {
+  circlesOverlap,
+  clampToBounds,
+  isPointInCircle,
+  isPointInRect,
+  pickTopCircle,
+  pointToSegmentDistance,
+  rectsOverlap,
+  screenToVirtual,
+  separateCircles,
+} from "../js/core/geometry.js";
+import { createInputManager, mapKeyToAction } from "../js/core/input.js";
 import { canTransition, createGameState } from "../js/core/state.js";
 import { createDustMotes, updateDustMotes } from "../js/render/labBackdrop.js";
 
@@ -183,4 +195,107 @@ test("lab backdrop dust motes are deterministic and stay within stage bounds", (
   }
 });
 
-console.log(`\nALL ${passed} PHASE 3 TESTS PASSED`);
+// 5. Geometry & hit-testing
+test("screenToVirtual converts pointer coordinates across viewport sizes", () => {
+  const desktop = screenToVirtual(690, 410, { left: 50, top: 50, width: 1280, height: 720 });
+  assert.deepEqual(desktop, { x: 640, y: 360, inside: true });
+
+  const scaled = screenToVirtual(340, 200, { left: 20, top: 20, width: 640, height: 360 });
+  assert.deepEqual(scaled, { x: 640, y: 360, inside: true });
+
+  const outside = screenToVirtual(5, 50, { left: 20, top: 20, width: 640, height: 360 });
+  assert.equal(outside.x, 0);
+  assert.equal(outside.inside, false);
+
+  const zero = screenToVirtual(10, 10, { left: 0, top: 0, width: 0, height: 0 });
+  assert.deepEqual(zero, { x: 0, y: 0, inside: false });
+});
+
+test("circle, rect, bounds, segment, and separation helpers behave accurately", () => {
+  assert.equal(isPointInCircle(110, 100, 100, 100, 10), true);
+  assert.equal(isPointInCircle(111, 100, 100, 100, 10), false);
+  assert.equal(isPointInRect(50, 50, { x: 40, y: 40, width: 20, height: 20 }), true);
+  assert.equal(isPointInRect(65, 50, { x: 40, y: 40, width: 20, height: 20 }), false);
+
+  assert.equal(circlesOverlap({ x: 0, y: 0, radius: 10 }, { x: 15, y: 0, radius: 10 }), true);
+  assert.equal(circlesOverlap({ x: 0, y: 0, radius: 10 }, { x: 25, y: 0, radius: 10 }), false);
+  assert.equal(rectsOverlap({ x: 0, y: 0, width: 10, height: 10 }, { x: 5, y: 5, width: 10, height: 10 }), true);
+  assert.equal(rectsOverlap({ x: 0, y: 0, width: 10, height: 10 }, { x: 12, y: 0, width: 10, height: 10 }), false);
+
+  assert.deepEqual(clampToBounds(10, 900, { x: 120, y: 40, width: 1040, height: 620 }, 24), { x: 144, y: 636 });
+
+  const sep = separateCircles({ x: 100, y: 100, radius: 20 }, { x: 110, y: 100, radius: 20 }, 4);
+  assert.equal(sep.collided, true);
+  assert.ok(Math.abs(sep.bx - sep.ax - 44) < 1e-6);
+
+  const top = pickTopCircle(10, 10, [
+    { id: "a", x: 10, y: 10, radius: 15 },
+    { id: "b", x: 12, y: 12, radius: 10 },
+  ]);
+  assert.equal(top.id, "b");
+  assert.ok(Math.abs(pointToSegmentDistance(5, 3, 0, 0, 10, 0) - 3) < 1e-6);
+});
+
+// 6. Input manager action mapping & duplicate suppression
+test("input manager maps actions, suppresses repeat duplicates, and cleans up", () => {
+  assert.equal(mapKeyToAction(" "), "sync");
+  assert.equal(mapKeyToAction("Enter"), "sync");
+  assert.equal(mapKeyToAction("r"), "restart");
+  assert.equal(mapKeyToAction("Tab", true), "prevNode");
+  assert.equal(mapKeyToAction("3"), "select3");
+
+  const makeEmitter = () => {
+    const map = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!map.has(type)) map.set(type, new Set());
+        map.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        map.get(type)?.delete(fn);
+      },
+      emit(type, event) {
+        for (const fn of map.get(type) ?? []) fn(event);
+      },
+      listenerCount(type) {
+        return map.get(type)?.size ?? 0;
+      },
+    };
+  };
+
+  const prevWindow = globalThis.window;
+  const mockWin = makeEmitter();
+  const mockTarget = {
+    ...makeEmitter(),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 360 }),
+  };
+  globalThis.window = mockWin;
+
+  try {
+    const actions = [];
+    const clicks = [];
+    const input = createInputManager(mockTarget, {
+      onAction: (action) => actions.push(action),
+      onClick: (ev) => clicks.push({ x: ev.x, y: ev.y }),
+    });
+
+    mockWin.emit("keydown", { key: " ", repeat: false, shiftKey: false, preventDefault() {} });
+    mockWin.emit("keydown", { key: " ", repeat: true, shiftKey: false, preventDefault() {} });
+    mockWin.emit("keydown", { key: " ", repeat: false, shiftKey: false, preventDefault() {} });
+    mockWin.emit("keyup", { key: " ", shiftKey: false });
+    mockWin.emit("keydown", { key: "r", repeat: false, shiftKey: false, preventDefault() {} });
+    assert.deepEqual(actions, ["sync", "restart"]);
+
+    mockTarget.emit("pointerdown", { clientX: 320, clientY: 180, pointerId: 1, pointerType: "mouse", button: 0, timeStamp: 100 });
+    mockTarget.emit("pointerup", { clientX: 320, clientY: 180, pointerId: 1, pointerType: "mouse", button: 0, timeStamp: 150 });
+    assert.deepEqual(clicks, [{ x: 640, y: 360 }]);
+
+    input.destroy();
+    assert.equal(mockTarget.listenerCount("pointerdown"), 0);
+    assert.equal(mockWin.listenerCount("keydown"), 0);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+console.log(`\nALL ${passed} PHASE 4 TESTS PASSED`);
