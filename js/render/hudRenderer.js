@@ -162,9 +162,15 @@ export function renderSportsHud(ctx, { syncSnap, thermalSnap, stateMode, clockEl
       color: syncSnap.streak > 0 ? PALETTE.amberGlow : PALETTE.textSecondary,
     },
     {
-      label: "REFUNDS",
-      value: `+${syncSnap.refundsEarned}`,
-      color: PALETTE.syncOk,
+      label: syncSnap.maxRepositions !== null ? "DRAGS" : "REFUNDS",
+      value:
+        syncSnap.maxRepositions !== null
+          ? `${syncSnap.repositionsLeft}/${syncSnap.maxRepositions}`
+          : `+${syncSnap.refundsEarned}`,
+      color:
+        syncSnap.maxRepositions !== null && syncSnap.repositionsLeft === 0
+          ? PALETTE.heatWarm
+          : PALETTE.syncOk,
     },
   ];
 
@@ -316,7 +322,10 @@ export function renderSportsHud(ctx, { syncSnap, thermalSnap, stateMode, clockEl
 export function renderGuideBanner(ctx, level, syncedCount, totalNodes, showGuides = true) {
   if (!showGuides || !level?.guides?.length) return;
   const stepIndex = Math.min(level.guides.length - 1, syncedCount);
-  const text = syncedCount >= totalNodes ? "LAB-01 COMPLETE — ALL RELAYS LOCKED" : level.guides[stepIndex];
+  const text =
+    syncedCount >= totalNodes
+      ? `${level.code} COMPLETE — ALL RELAYS LOCKED`
+      : level.guides[stepIndex];
 
   ctx.save();
   const w = 780;

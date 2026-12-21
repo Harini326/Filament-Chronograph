@@ -55,7 +55,9 @@ import {
   computeNodeZoneEffect,
   createThermalSystem,
 } from "../js/engine/thermalSystem.js";
+import { LEVELS, getLevelById, getNextLevel } from "../js/levels/index.js";
 import { LEVEL_1 } from "../js/levels/level1.js";
+import { LEVEL_2 } from "../js/levels/level2.js";
 import { normalizeLevel, validateLevel } from "../js/levels/levelSchema.js";
 import {
   createFeedbackEffects,
@@ -716,4 +718,50 @@ test("repositioning enforces draggable flag, bounds, overlap rejection, cooling 
   assert.equal(nodeC.y, startY);
 });
 
-console.log(`\nALL ${passed} PHASE 12 TESTS PASSED`);
+// 15. Level 2 & configurable repositioning limits/costs (Phase 13)
+test("Level 2 is valid, harder, solvable, and enforces reposition limits and costs", () => {
+  assert.equal(LEVELS.length, 2);
+  assert.equal(getLevelById(2).code, "LAB-02");
+  assert.equal(getNextLevel(1).id, 2);
+  assert.equal(getNextLevel(2), null);
+
+  const valid = validateLevel(LEVEL_2);
+  assert.equal(valid.valid, true, valid.errors.join(", "));
+  const norm = normalizeLevel(LEVEL_2);
+  assert.equal(norm.nodes.length, 5);
+  assert.ok(norm.bpm > LEVEL_1.bpm);
+  assert.ok(norm.moveBudget < LEVEL_1.moveBudget);
+  assert.equal(norm.repositioning.maxMoves, 4);
+
+  // Solvability check with PERFECT matches
+  const sys = createRelaySystem(norm);
+  const engine = createSyncEngine({
+    moveBudget: norm.moveBudget,
+    exactWindow: norm.timingWindows.exact,
+    goodWindow: norm.timingWindows.good,
+    maxRepositions: norm.repositioning.maxMoves,
+    repositionMoveCost: norm.repositioning.moveCost,
+  });
+  for (const node of sys.nodes) {
+    const res = engine.attemptSync(
+      node,
+      { phase: node.targetPhase - node.phaseOffset, beatInterval: 60 / norm.bpm, elapsed: 1 },
+      sys.nodes
+    );
+    assert.equal(res.label, SYNC_LABELS.PERFECT);
+  }
+  assert.equal(engine.getSnapshot(sys.nodes).status, ROUND_STATUS.WON);
+
+  // Enforce finite maxRepositions and moveCost
+  const capped = createSyncEngine({ moveBudget: 4, maxRepositions: 2, repositionMoveCost: 1 });
+  const r1 = capped.consumeReposition([]);
+  assert.equal(r1.movesLeft, 3);
+  assert.equal(r1.repositionsLeft, 1);
+  const r2 = capped.consumeReposition([]);
+  assert.equal(r2.movesLeft, 2);
+  assert.equal(r2.repositionsLeft, 0);
+  assert.equal(capped.canReposition().allowed, false);
+  assert.equal(capped.canReposition().reason, "REPOSITION_LIMIT");
+});
+
+console.log(`\nALL ${passed} PHASE 13 TESTS PASSED`);

@@ -25,6 +25,7 @@ import {
   renderLabZones,
   renderRelayNodes,
 } from "./entities/relayNodes.js";
+import { LEVELS, getLevelById } from "./levels/index.js";
 import { LEVEL_1 } from "./levels/level1.js";
 import { normalizeLevel } from "./levels/levelSchema.js";
 import {
@@ -213,6 +214,8 @@ function bootstrap() {
     goodWindow: currentLevel.timingWindows.good,
     enforceThermal: true,
     criticalHeat: currentLevel.thermal.critical,
+    maxRepositions: currentLevel.repositioning.maxMoves,
+    repositionMoveCost: currentLevel.repositioning.moveCost,
   });
   let thermalSystem = createThermalSystem(currentLevel.thermal);
   const feedbackEffects = createFeedbackEffects();
@@ -237,6 +240,8 @@ function bootstrap() {
       goodWindow: currentLevel.timingWindows.good,
       enforceThermal: true,
       criticalHeat: currentLevel.thermal.critical,
+      maxRepositions: currentLevel.repositioning.maxMoves,
+      repositionMoveCost: currentLevel.repositioning.moveCost,
     });
     thermalSystem = createThermalSystem(currentLevel.thermal);
     feedbackEffects.clear();
@@ -314,6 +319,20 @@ function bootstrap() {
     onPointerDown(ev) {
       if (state.mode !== GAME_STATES.PLAYING) return;
       if (currentLevel.repositioning.enabled) {
+        const repoGate = syncEngine.canReposition();
+        const hit = relaySystem.hitTest(ev.x, ev.y);
+        if (hit && hit.draggable && !hit.synced && !repoGate.allowed) {
+          relaySystem.selectById(hit.id);
+          lastNotice = {
+            text:
+              repoGate.reason === "REPOSITION_LIMIT"
+                ? "REPOSITION LIMIT REACHED — SYNC REMAINING RELAYS"
+                : "NOT ENOUGH MOVES TO REPOSITION",
+            color: PALETTE.heatWarm,
+            expiresAt: beatClock.getSnapshot().elapsed + 2.0,
+          };
+          return;
+        }
         const res = relaySystem.startDrag(ev.x, ev.y);
         if (!res.ok && res.reason === "FIXED_NODE" && res.nodeId) {
           lastNotice = {
@@ -334,18 +353,36 @@ function bootstrap() {
     onPointerUp() {
       const done = relaySystem.endDrag();
       if (done.ok && done.moved) {
+        const repoRes = syncEngine.consumeReposition(relaySystem.nodes);
+        if (repoRes.ok) {
+          syncSessionToState(state, syncEngine.getSnapshot(relaySystem.nodes));
+        }
         const movedNode = relaySystem.getNode(done.nodeId);
         if (movedNode) {
           const inCool = currentLevel.zones.some(
             (z) => z.type === "cooling" && Math.hypot(movedNode.x - z.x, movedNode.y - z.y) <= z.radius
           );
+          const inHeat = currentLevel.zones.some(
+            (z) => z.type === "heat" && Math.hypot(movedNode.x - z.x, movedNode.y - z.y) <= z.radius
+          );
+          const repoTag =
+            repoRes.ok && repoRes.repositionsLeft !== null
+              ? ` (${repoRes.repositionsLeft} LEFT)`
+              : "";
           feedbackEffects.spawnCallout(
             movedNode.x,
             movedNode.y - movedNode.radius - 14,
-            inCool ? "COOLING ACTIVE" : "REPOSITIONED",
-            inCool ? PALETTE.cyanGlow : PALETTE.amberGlow,
-            1.1
+            inCool
+              ? `COOLING ACTIVE${repoTag}`
+              : inHeat
+                ? `HEAT HAZARD!${repoTag}`
+                : `REPOSITIONED${repoTag}`,
+            inCool ? PALETTE.cyanGlow : inHeat ? PALETTE.heatDanger : PALETTE.amberGlow,
+            1.2
           );
+        }
+        if (repoRes.status === ROUND_STATUS.LOST) {
+          state.transition(GAME_STATES.LOSE, { loseReason: repoRes.loseReason });
         }
       }
     },
@@ -460,6 +497,8 @@ function bootstrap() {
     get thermalSystem() { return thermalSystem; },
     get currentLevel() { return currentLevel; },
     loadLevel,
+    loadLevelById: (id) => loadLevel(getLevelById(id)),
+    levels: LEVELS,
     triggerSync,
     restartRound,
     getSnapshot: () => ({

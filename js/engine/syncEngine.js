@@ -62,10 +62,16 @@ export function createSyncEngine(options = {}) {
     exact: options.exactWindow ?? DEFAULT_TIMING_WINDOWS.exact,
     good: options.goodWindow ?? DEFAULT_TIMING_WINDOWS.good,
   };
+  const maxRepositions =
+    options.maxRepositions === null || options.maxRepositions === undefined
+      ? null
+      : Math.max(0, Math.floor(Number(options.maxRepositions)));
+  const repositionMoveCost = Math.max(0, Math.floor(Number(options.repositionMoveCost ?? 0)));
 
   let moveBudget = initialBudget;
   let movesLeft = initialBudget;
   let movesSpent = 0;
+  let repositionsUsed = 0;
   let attempts = 0;
   let exactCount = 0;
   let goodCount = 0;
@@ -196,10 +202,51 @@ export function createSyncEngine(options = {}) {
       return { ...lastResult };
     },
 
+    canReposition() {
+      if (status !== ROUND_STATUS.ACTIVE) {
+        return { allowed: false, reason: "ROUND_ENDED" };
+      }
+      if (maxRepositions !== null && repositionsUsed >= maxRepositions) {
+        return { allowed: false, reason: "REPOSITION_LIMIT" };
+      }
+      if (repositionMoveCost > 0 && movesLeft < repositionMoveCost) {
+        return { allowed: false, reason: "INSUFFICIENT_MOVES" };
+      }
+      return {
+        allowed: true,
+        reason: null,
+        remaining: maxRepositions === null ? null : maxRepositions - repositionsUsed,
+        cost: repositionMoveCost,
+      };
+    },
+
+    consumeReposition(allNodes = []) {
+      const gate = this.canReposition();
+      if (!gate.allowed) return { ok: false, reason: gate.reason };
+
+      repositionsUsed += 1;
+      if (repositionMoveCost > 0) {
+        movesLeft = Math.max(0, movesLeft - repositionMoveCost);
+        movesSpent += repositionMoveCost;
+        evaluateEndState(allNodes);
+      }
+
+      return {
+        ok: true,
+        repositionsUsed,
+        repositionsLeft: maxRepositions === null ? null : Math.max(0, maxRepositions - repositionsUsed),
+        costPaid: repositionMoveCost,
+        movesLeft,
+        status,
+        loseReason,
+      };
+    },
+
     reset(nextOptions = {}) {
       moveBudget = Math.max(1, Math.floor(Number(nextOptions.moveBudget ?? moveBudget)));
       movesLeft = moveBudget;
       movesSpent = 0;
+      repositionsUsed = 0;
       attempts = 0;
       exactCount = 0;
       goodCount = 0;
@@ -227,6 +274,10 @@ export function createSyncEngine(options = {}) {
         moveBudget,
         movesLeft,
         movesSpent,
+        maxRepositions,
+        repositionsUsed,
+        repositionsLeft: maxRepositions === null ? null : Math.max(0, maxRepositions - repositionsUsed),
+        repositionMoveCost,
         attempts,
         exactCount,
         goodCount,
