@@ -16,6 +16,7 @@ import { createInputManager } from "./core/input.js";
 import { computeDprMetrics, createGameLoop } from "./core/loop.js";
 import { createGameState } from "./core/state.js";
 import { createBeatClock } from "./engine/beatClock.js";
+import { renderChronograph } from "./entities/chronograph.js";
 import { createLabBackdrop } from "./render/labBackdrop.js";
 
 function configureCanvas(canvas, ctx, state) {
@@ -44,95 +45,42 @@ function renderEngineFrame(ctx, state, backdrop, input, beatClock) {
     heat: state.session.peakHeat / 100,
   });
 
-  // Concentric tungsten calibration dial silhouette + live sweep indicator
-  ctx.save();
-  ctx.translate(cx, cy);
+  // Phase 6 reusable tungsten-glow chronograph dial (driven by beatClock)
+  renderChronograph(ctx, clock, {
+    cx,
+    cy: cy + 16,
+    radius: 176,
+    label: "MASTER CHRONOGRAPH",
+  });
 
-  ctx.beginPath();
-  ctx.arc(0, 0, 170, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(207, 165, 91, 0.25)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 146, 0, Math.PI * 2);
-  ctx.strokeStyle = "rgba(56, 232, 255, 0.24)";
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 8]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Exact-sync tungsten arc preview
-  ctx.beginPath();
-  ctx.arc(0, 0, 158, -Math.PI * 0.5 - 0.22, -Math.PI * 0.5 + 0.22);
-  ctx.strokeStyle = PALETTE.amberGlow;
-  ctx.lineWidth = 6;
-  ctx.shadowColor = PALETTE.amberGlow;
-  ctx.shadowBlur = 16;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  // Live engine sweep needle locked to the Master Beat Clock phase
-  const sweepAngle = -Math.PI * 0.5 + clock.phase * Math.PI * 2;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(Math.cos(sweepAngle) * 150, Math.sin(sweepAngle) * 150);
-  ctx.strokeStyle = "rgba(56, 232, 255, 0.72)";
-  ctx.lineWidth = 2;
-  ctx.shadowColor = PALETTE.cyanGlow;
-  ctx.shadowBlur = 10;
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  // Calibration tick marks
-  for (let i = 0; i < 24; i += 1) {
-    const angle = (i / 24) * Math.PI * 2;
-    const inner = i % 6 === 0 ? 124 : 134;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-    ctx.lineTo(Math.cos(angle) * 142, Math.sin(angle) * 142);
-    ctx.strokeStyle = i % 6 === 0 ? PALETTE.amberCore : "rgba(156, 176, 196, 0.35)";
-    ctx.lineWidth = i % 6 === 0 ? 2 : 1;
-    ctx.stroke();
-  }
-
-  // Center filament core glow
-  ctx.beginPath();
-  ctx.arc(0, 0, 6, 0, Math.PI * 2);
-  ctx.fillStyle = PALETTE.amberCore;
-  ctx.shadowColor = PALETTE.amberGlow;
-  ctx.shadowBlur = 18;
-  ctx.fill();
-  ctx.restore();
-
-  // Title typography
+  // Title typography positioned cleanly above/below the dial
   ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  ctx.font = '600 13px "Cascadia Mono", "Consolas", monospace';
+  ctx.font = '600 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.cyanGlow;
-  ctx.fillText(`${APP_META.id}  •  ${APP_META.subtitle.toUpperCase()}`, cx, cy - 34);
+  ctx.fillText(`${APP_META.id}  •  ${APP_META.subtitle.toUpperCase()}`, cx, 66);
 
-  ctx.font = '700 44px "Bahnschrift", "Segoe UI", system-ui, sans-serif';
+  ctx.font = '700 34px "Bahnschrift", "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = PALETTE.textPrimary;
-  ctx.shadowColor = "rgba(255, 179, 71, 0.35)";
-  ctx.shadowBlur = 22;
-  ctx.fillText(APP_META.title.toUpperCase(), cx, cy + 8);
+  ctx.shadowColor = "rgba(255, 179, 71, 0.3)";
+  ctx.shadowBlur = 18;
+  ctx.fillText(APP_META.title.toUpperCase(), cx, 104);
   ctx.shadowBlur = 0;
 
   ctx.font = '500 14px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.amberGlow;
   ctx.fillText(
-    `PHASE 05 CLOCK ONLINE  •  ${clock.bpm} BPM  •  BEAT ${clock.measureBeat}/${clock.beatsPerMeasure}  •  v${APP_META.version}`,
+    `PHASE 06 CHRONOGRAPH ONLINE  •  ${clock.bpm} BPM  •  BEAT ${clock.measureBeat}/${clock.beatsPerMeasure}  •  v${APP_META.version}`,
     cx,
-    cy + 218
+    576
   );
 
   ctx.font = '400 12px "Cascadia Mono", "Consolas", monospace';
   ctx.fillStyle = PALETTE.textMuted;
   ctx.fillText(
-    "Master beat clock active • Split-timing core verified • Ready for Phase 06",
+    "Tungsten-glow dial synced to master beat • Ready for Phase 07 Relay Nodes",
     cx,
     h - 27
   );

@@ -43,6 +43,12 @@ import {
   createBeatClock,
   measurePhaseDeviation,
 } from "../js/engine/beatClock.js";
+import {
+  computeDialTickPositions,
+  computeNeedleTip,
+  computeWindowArc,
+  phaseToAngle,
+} from "../js/entities/chronograph.js";
 import { createDustMotes, updateDustMotes } from "../js/render/labBackdrop.js";
 
 let passed = 0;
@@ -370,4 +376,24 @@ test("beat clock advances deterministically, handles pause/resume without jumps,
   assert.equal(c1.getSplits().length, 0);
 });
 
-console.log(`\nALL ${passed} PHASE 5 TESTS PASSED`);
+// 8. Chronograph dial math helpers
+test("chronograph dial helpers map phase to angles, arcs, needle tips, and ticks", () => {
+  assert.ok(Math.abs(phaseToAngle(0) - -Math.PI * 0.5) < 1e-6);
+  assert.ok(Math.abs(phaseToAngle(0.25) - 0) < 1e-6);
+  assert.ok(Math.abs(phaseToAngle(0.5) - Math.PI * 0.5) < 1e-6);
+
+  const arc = computeWindowArc(0, 0.05);
+  assert.ok(Math.abs(arc.endAngle - arc.startAngle - 0.1 * Math.PI * 2) < 1e-6);
+
+  const tip = computeNeedleTip(100, 200, 50, 0.25);
+  assert.ok(Math.abs(tip.x - 150) < 1e-6);
+  assert.ok(Math.abs(tip.y - 200) < 1e-6);
+
+  const ticks = computeDialTickPositions(0, 0, 100, 24, 6);
+  assert.equal(ticks.length, 24);
+  assert.equal(ticks.filter((t) => t.isMajor).length, 4);
+  assert.ok(Math.abs(ticks[0].x2) < 1e-6);
+  assert.ok(Math.abs(ticks[0].y2 + 100) < 1e-6);
+});
+
+console.log(`\nALL ${passed} PHASE 6 TESTS PASSED`);
