@@ -24,6 +24,7 @@ import {
   createStepAccumulator,
 } from "../js/core/loop.js";
 import { canTransition, createGameState } from "../js/core/state.js";
+import { createDustMotes, updateDustMotes } from "../js/render/labBackdrop.js";
 
 let passed = 0;
 
@@ -166,4 +167,20 @@ test("createStepAccumulator performs deterministic fixed-timestep steps", () => 
   assert.equal(totalSteps, 3);
 });
 
-console.log(`\nALL ${passed} PHASE 2 TESTS PASSED`);
+// 4. Backdrop dust motes simulation
+test("lab backdrop dust motes are deterministic and stay within stage bounds", () => {
+  const m1 = createDustMotes(12);
+  const m2 = createDustMotes(12);
+  assert.equal(m1.length, 12);
+  assert.deepEqual(m1, m2);
+
+  for (let step = 0; step < 300; step += 1) {
+    updateDustMotes(m1, 0.05, step * 0.05);
+  }
+  for (const mote of m1) {
+    assert.ok(mote.x >= 96 && mote.x <= VIRTUAL_WIDTH - 96);
+    assert.ok(mote.y >= 36 && mote.y <= VIRTUAL_HEIGHT - 68);
+  }
+});
+
+console.log(`\nALL ${passed} PHASE 3 TESTS PASSED`);
