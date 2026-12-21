@@ -200,7 +200,7 @@ function bootstrap() {
     throw new Error("Filament Chronograph failed to initialize 2D canvas context.");
   }
 
-  const state = createGameState(GAME_STATES.PLAYING);
+  const state = createGameState(GAME_STATES.MENU);
   const progress = createProgressStore();
   const backdrop = createLabBackdrop();
   let currentLevel = normalizeLevel(LEVEL_1);
@@ -286,7 +286,7 @@ function bootstrap() {
   }
 
   const ui = createUiController(overlayEl, {
-    onPlay: () => loadLevel(currentLevel),
+    onPlay: () => loadLevel(LEVEL_1),
     onRestart: () => restartRound(),
     onResume: () => state.transition(GAME_STATES.PLAYING),
     onPause: () => {
@@ -296,6 +296,7 @@ function bootstrap() {
     onSelectLevel: (lvl) => loadLevel(lvl),
     onOpenLevelSelect: () => state.transition(GAME_STATES.LEVEL_SELECT),
     onOpenMenu: () => state.transition(GAME_STATES.MENU),
+    onRefresh: () => syncUi(),
     onToggleMute: () => {
       state.muted = !state.muted;
       syncUi();
@@ -447,7 +448,9 @@ function bootstrap() {
       if (action === "debug") {
         state.toggleDebug();
       } else if (action === "restart") {
-        restartRound();
+        if (state.mode === GAME_STATES.PLAYING || state.mode === GAME_STATES.PAUSED || state.mode === GAME_STATES.WIN || state.mode === GAME_STATES.LOSE) {
+          restartRound();
+        }
       } else if (action === "sync") {
         triggerSync();
       } else if (action === "moveLeft") {
@@ -462,10 +465,14 @@ function bootstrap() {
         const idx = Number(action.slice(6)) - 1;
         relaySystem.selectByIndex(idx);
       } else if (action === "pause") {
-        if (state.mode === GAME_STATES.PLAYING) {
+        if (ui.closeHelp()) {
+          syncUi();
+        } else if (state.mode === GAME_STATES.PLAYING) {
           state.transition(GAME_STATES.PAUSED);
         } else if (state.mode === GAME_STATES.PAUSED) {
           state.transition(GAME_STATES.PLAYING);
+        } else if (state.mode === GAME_STATES.LEVEL_SELECT) {
+          state.transition(GAME_STATES.MENU);
         }
       }
     },

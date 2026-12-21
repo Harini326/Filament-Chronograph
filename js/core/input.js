@@ -167,6 +167,10 @@ export function createInputManager(target, callbacks = {}) {
 
   const onKeyDown = (event) => {
     if (destroyed) return;
+    const tag = event.target?.tagName;
+    if (tag === "BUTTON" || tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
+      if (event.key === " " || event.key === "Enter") return;
+    }
     const action = mapKeyToAction(event.key, event.shiftKey);
     if (action === "debug" || action === "nextNode" || action === "prevNode" || event.key === " " || event.key.startsWith("Arrow")) {
       event.preventDefault();
