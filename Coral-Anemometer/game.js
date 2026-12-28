@@ -6,11 +6,60 @@
   const target = 50;
   let stage = 1, running = false, won = false, moves = 0, sound = false;
   let rotors = [], towers = [], barriers = [], tiles = [], player = {x:120,y:480};
-  let last = 0, particles = [], message = 'Tune the rotors';
+  let last = 0, particles = [], bubbles = [], kelp = [], message = 'Tune the rotors';
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
-  const palette = {cyan:'#61e5d2', coral:'#ff826f', gold:'#ffd27a', ink:'#eaf8f5'};
+  const palette = {
+    deep: '#051923',
+    mid: '#0a3340',
+    upper: '#0f4c58',
+    cyan: '#61e5d2',
+    coral: '#ff826f',
+    gold: '#ffd27a',
+    ink: '#eaf8f5'
+  };
+  function initEnvironment() {
+    particles = Array.from({length: 42}, (_, i) => ({
+      x: (i * 197 + 43) % W,
+      y: (i * 131 + 29) % H,
+      r: 1.2 + (i % 3) * 0.9,
+      vx: ((i % 5) - 2) * 5,
+      vy: -6 - (i % 4) * 3,
+      phase: i * 0.7,
+      hue: i % 5 === 0 ? palette.gold : (i % 4 === 0 ? palette.coral : palette.cyan)
+    }));
+    bubbles = Array.from({length: 20}, (_, i) => ({
+      x: 40 + ((i * 149) % (W - 80)),
+      y: (i * 93) % H,
+      r: 2.5 + (i % 4) * 2.2,
+      speed: 22 + (i % 5) * 9,
+      wobble: i * 1.1,
+      amp: 8 + (i % 3) * 5
+    }));
+    kelp = [
+      {x: 42, h: 120, segs: 6, phase: 0.2, color: '#0e5a5c'},
+      {x: 68, h: 95, segs: 5, phase: 1.4, color: '#146d6b'},
+      {x: 112, h: 110, segs: 5, phase: 2.1, color: '#0f5e60'},
+      {x: 848, h: 130, segs: 6, phase: 0.8, color: '#0e5a5c'},
+      {x: 878, h: 100, segs: 5, phase: 1.9, color: '#146d6b'},
+      {x: 916, h: 145, segs: 7, phase: 2.7, color: '#0b4b50'}
+    ];
+  }
+  function updateEnvironment(dt) {
+    particles.forEach(p => {
+      p.x += (p.vx + Math.sin(performance.now() * 0.001 + p.phase) * 4) * dt;
+      p.y += p.vy * dt;
+      if (p.y < -10) { p.y = H + 10; p.x = Math.random() * W; }
+      if (p.x < -10) p.x = W + 10;
+      if (p.x > W + 10) p.x = -10;
+    });
+    bubbles.forEach(b => {
+      b.y -= b.speed * dt;
+      if (b.y < -16) { b.y = H + 16; b.x = 30 + Math.random() * (W - 60); }
+    });
+  }
   function setup(level) {
-    stage=level; moves=0; won=false; running=true; particles=[];
+    stage=level; moves=0; won=false; running=true;
+    initEnvironment();
     rotors = level===1
       ? [{x:355,y:290,angle:0,base:34},{x:605,y:290,angle:2,base:28}]
       : [{x:260,y:230,angle:1,base:22},{x:485,y:365,angle:3,base:18},{x:700,y:220,angle:0,base:20}];
