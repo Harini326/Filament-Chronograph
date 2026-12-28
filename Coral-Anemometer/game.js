@@ -5,7 +5,11 @@
   const W = canvas.width, H = canvas.height;
   const target = 50;
   let stage = 1, running = false, won = false, moves = 0, sound = false;
-  let rotors = [], towers = [], barriers = [], tiles = [], player = {x:120,y:480};
+  let rotors = [], towers = [], barriers = [], tiles = [], player = createPlayer();
+  const PHYSICS = { moveSpeed: 210, jumpVelocity: -360, gravity: 780, floorY: 548 };
+  function createPlayer(x = 110, y = 485) {
+    return { x, y, vx: 0, vy: 0, w: 28, h: 38, facing: 1, onGround: false, animTime: 0 };
+  }
   let last = 0, particles = [], bubbles = [], kelp = [], message = 'Tune the rotors';
   const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
   const palette = {
@@ -68,7 +72,7 @@
       : [{x:130,y:160,value:0},{x:480,y:145,value:0},{x:825,y:165,value:0}];
     barriers = level===1 ? [] : [{x:370,y:220,w:70,h:105,phase:0},{x:625,y:390,w:105,h:55,phase:1}];
     tiles = level===1 ? [] : Array.from({length:7},(_,i)=>({x:155+i*102,y:480,w:76,h:54,age:-1,cracked:false}));
-    player={x:110,y:485}; message='Click a rotor to turn it'; updateHud();
+    player = createPlayer(110, 485); message='Click a rotor to turn it'; updateHud();
     $('levelTag').textContent=`STAGE 0${level} / 02`;
   }
   function flowValues(){
@@ -320,6 +324,135 @@
     ctx.fillStyle='#d7f6eb';ctx.font='bold 12px DM Mono';ctx.textAlign='center';ctx.fillText(String(v),0,106);
     ctx.fillStyle='#a9d5ce';ctx.font='10px DM Mono';ctx.fillText(`TOWER 0${i+1}`,0,124);ctx.restore();
   }
+  function drawPlayer(time) {
+    const moving = Math.abs(player.vx) > 8;
+    const bob = player.onGround
+      ? (moving ? Math.abs(Math.sin(player.animTime * 11)) * 3 : Math.sin(time * 3) * 1.6)
+      : 0;
+    const kick = moving || !player.onGround ? Math.sin(player.animTime * 14) * 7 : 0;
+
+    ctx.save();
+    ctx.translate(player.x, player.y - bob);
+    ctx.scale(player.facing, 1);
+
+    // Oxygen tank
+    ctx.fillStyle = '#3b8b91';
+    ctx.beginPath();
+    ctx.roundRect(-16, -6, 10, 20, 4);
+    ctx.fill();
+
+    // Animated flippers / legs
+    ctx.strokeStyle = palette.gold;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, 10);
+    ctx.lineTo(-9 - kick * 0.6, 20);
+    ctx.moveTo(4, 10);
+    ctx.lineTo(9 + kick * 0.6, 20);
+    ctx.stroke();
+
+    // Diver torso
+    ctx.fillStyle = '#1b5f69';
+    ctx.beginPath();
+    ctx.roundRect(-9, -6, 18, 18, 6);
+    ctx.fill();
+
+    // Animated arm
+    ctx.strokeStyle = '#ffd27a';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(4, -2);
+    ctx.lineTo(12, 4 - kick * 0.35);
+    ctx.stroke();
+
+    // Helmet
+    ctx.fillStyle = palette.gold;
+    ctx.beginPath();
+    ctx.arc(0, -14, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Helmet visor with specular sheen
+    ctx.fillStyle = '#0b3038';
+    ctx.beginPath();
+    ctx.arc(4, -15, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(97,229,210,0.65)';
+    ctx.beginPath();
+    ctx.arc(6, -17, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.fillStyle = '#c3e4da';
+    ctx.font = '11px DM Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText('DIVER', player.x, player.y - 36);
+  }
+  function updatePlayer(dt, now) {
+    const left = keys.ArrowLeft || keys.a || keys.A;
+    const right = keys.ArrowRight || keys.d || keys.D;
+    const jump = keys[' '] || keys.ArrowUp || keys.w || keys.W;
+
+    player.vx = 0;
+    if (left) { player.vx = -PHYSICS.moveSpeed; player.facing = -1; }
+    if (right) { player.vx = PHYSICS.moveSpeed; player.facing = 1; }
+
+    if (jump && player.onGround) {
+      player.vy = PHYSICS.jumpVelocity;
+      player.onGround = false;
+    }
+
+    // Underwater gravity
+    player.vy += PHYSICS.gravity * dt;
+    const prevBottom = player.y + player.h / 2;
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Horizontal boundary collision
+    player.x = clamp(player.x, 28, W - 28);
+    if (player.y < 80) { player.y = 80; player.vy = 0; }
+
+    // Tile platform collision (Stage 2)
+    player.onGround = false;
+    const halfW = player.w / 2;
+    const halfH = player.h / 2;
+    tiles.forEach(t => {
+      if (t.cracked) return;
+      const withinX = player.x + halfW > t.x && player.x - halfW < t.x + t.w;
+      const curBottom = player.y + halfH;
+      if (withinX && player.vy >= 0 && prevBottom <= t.y + 12 && curBottom >= t.y) {
+        player.y = t.y - halfH;
+        player.vy = 0;
+        player.onGround = true;
+        if (t.age < 0) t.age = now;
+      }
+    });
+
+    // Seabed floor collision
+    if (player.y + halfH >= PHYSICS.floorY) {
+      player.y = PHYSICS.floorY - halfH;
+      player.vy = 0;
+      player.onGround = true;
+    }
+
+    // Tide barrier collision
+    barriers.forEach(b => {
+      const active = Math.floor(now / 1800) % 2 === b.phase;
+      if (
+        active &&
+        player.x + halfW > b.x &&
+        player.x - halfW < b.x + b.w &&
+        player.y + halfH > b.y &&
+        player.y - halfH < b.y + b.h
+      ) {
+        player = createPlayer(110, 485);
+        message = 'Barrier blocked your route';
+      }
+    });
+
+    player.animTime += dt * (Math.abs(player.vx) > 0 || !player.onGround ? 1.4 : 0.6);
+  }
   function drawStageTwo(){
     tiles.forEach(t=>{
       if(t.age>=0){const elapsed=(performance.now()-t.age)/1000;if(elapsed>2)t.cracked=true;}
@@ -332,8 +465,7 @@
       if(active){ctx.fillStyle='#ff826f55';ctx.strokeStyle=palette.coral;ctx.lineWidth=2;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.strokeRect(b.x,b.y,b.w,b.h);
         ctx.fillStyle='#ffd0c5';ctx.font='10px DM Mono';ctx.textAlign='center';ctx.fillText('TIDE BARRIER',b.x+b.w/2,b.y-8);}
     });
-    ctx.fillStyle='#ffd27a';ctx.beginPath();ctx.arc(player.x,player.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#0b3038';ctx.beginPath();ctx.arc(player.x+4,player.y-3,3,0,Math.PI*2);ctx.fill();
-    ctx.fillStyle='#c3e4da';ctx.font='11px DM Mono';ctx.textAlign='left';ctx.fillText('DIVER',player.x-18,player.y-20);
+    drawPlayer(performance.now() * 0.001);
   }
   function render(){
     drawBackground();
@@ -351,12 +483,7 @@
     const dt=Math.min((now-last)/1000,.05);last=now;
     updateEnvironment(dt);
     if(stage===2){
-      const speed=150*dt;
-      if(keys.ArrowLeft||keys.a)player.x-=speed;if(keys.ArrowRight||keys.d)player.x+=speed;
-      if(keys.ArrowUp||keys.w)player.y-=speed;if(keys.ArrowDown||keys.s)player.y+=speed;
-      player.x=clamp(player.x,30,W-30);player.y=clamp(player.y,100,H-35);
-      tiles.forEach(t=>{if(Math.abs(player.x-(t.x+t.w/2))<t.w/2&&Math.abs(player.y-(t.y+t.h/2))<t.h/2&&t.age<0&&!t.cracked)t.age=now;});
-      barriers.forEach(b=>{const active=Math.floor(now/1800)%2===b.phase;if(active&&player.x>b.x-12&&player.x<b.x+b.w+12&&player.y>b.y-12&&player.y<b.y+b.h+12){player.x=110;player.y=485;message='Barrier blocked your route';}});
+      updatePlayer(dt, now);
     }
     render();requestAnimationFrame(loop);
   }
