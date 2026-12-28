@@ -4,7 +4,7 @@
   const $ = id => document.getElementById(id);
   const W = canvas.width, H = canvas.height;
   const target = 50;
-  let stage = 1, running = false, won = false, moves = 0, sound = false;
+  let stage = 1, running = false, paused = false, won = false, moves = 0, sound = false;
   let rotors = [], towers = [], barriers = [], tiles = [], player = createPlayer();
   const PHYSICS = { moveSpeed: 210, jumpVelocity: -360, gravity: 780, floorY: 548 };
   function createPlayer(x = 110, y = 485) {
@@ -108,11 +108,44 @@
       $('overlay').classList.remove('hidden');
     }
   }
-  function start(){
+  function showOverlay(eyebrow, title, text, buttonLabel) {
+    $('panelEyebrow').textContent = eyebrow;
+    $('panelTitle').textContent = title;
+    $('panelText').textContent = text;
+    $('startBtn').innerHTML = buttonLabel;
+    $('overlay').classList.remove('hidden');
+  }
+  function togglePause() {
+    if (won || (!running && !paused)) return;
+    paused = !paused;
+    if (paused) {
+      running = false;
+      $('pauseBtn').textContent = '▶';
+      showOverlay('EXPEDITION PAUSED', 'Holding current.', 'Take a breath. Choose a stage or resume when ready.', 'Resume <span>→</span>');
+    } else {
+      running = true;
+      $('pauseBtn').textContent = '⏸';
+      $('overlay').classList.add('hidden');
+      last = performance.now();
+      requestAnimationFrame(loop);
+    }
+  }
+  function restartLevel() {
+    paused = false;
+    $('pauseBtn').textContent = '⏸';
     $('overlay').classList.add('hidden');
+    setup(stage);
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+  function start(){
+    if (paused) { togglePause(); return; }
+    $('overlay').classList.add('hidden');
+    paused = false;
+    $('pauseBtn').textContent = '⏸';
     if(won && stage===1) setup(2);
     else if(won && stage===2) setup(1);
-    else if(!running) setup(stage);
+    else setup(stage);
     last=performance.now(); requestAnimationFrame(loop);
   }
   function drawCoralShelf(x, y, w, h, glowColor, time) {
@@ -490,17 +523,33 @@
   const keys={};
   window.addEventListener('keydown',e=>{
     keys[e.key]=true;
-    if(e.key.toLowerCase()==='r'){setup(stage);if(running){last=performance.now();requestAnimationFrame(loop);}}
+    const k = e.key.toLowerCase();
+    if(k==='r') restartLevel();
+    if(k==='p' || e.key==='Escape') togglePause();
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
   });
   window.addEventListener('keyup',e=>keys[e.key]=false);
   canvas.addEventListener('click',e=>{
-    if(!running)return;
+    if(!running || paused)return;
     const rect=canvas.getBoundingClientRect(),x=(e.clientX-rect.left)*W/rect.width,y=(e.clientY-rect.top)*H/rect.height;
     let hit=rotors.find(r=>Math.hypot(r.x-x,r.y-y)<40);
     if(hit){hit.angle=(hit.angle+Math.PI/4)%(Math.PI*2);moves++;message='Current angle adjusted';updateHud();checkWin();}
   });
+  document.querySelectorAll('.lvl-btn').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const chosen = Number(btn.dataset.level);
+      stage = chosen;
+      paused = false;
+      won = false;
+      document.querySelectorAll('.lvl-btn').forEach(b=>b.classList.toggle('active', b===btn));
+      setup(chosen);
+      running = false;
+      render();
+    });
+  });
   $('startBtn').addEventListener('click',start);
+  $('pauseBtn').addEventListener('click',togglePause);
+  $('restartBtn').addEventListener('click',restartLevel);
   $('soundBtn').addEventListener('click',()=>{sound=!sound;$('soundBtn').style.color=sound?palette.gold:palette.cyan;});
-  setup(1);render();
+  setup(1);running=false;render();
 })();

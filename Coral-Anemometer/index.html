@@ -10,7 +10,12 @@
   <main class="shell">
     <header class="topbar">
       <div><p class="eyebrow">REEF SHELF EXPEDITION · G1669</p><h1>Coral <span>Anemometer</span></h1></div>
-      <div class="top-actions"><span id="levelTag">STAGE 01 / 02</span><button id="soundBtn" class="icon-btn" aria-label="Toggle sound">♫</button></div>
+      <div class="top-actions">
+        <span id="levelTag">STAGE 01 / 02</span>
+        <button id="pauseBtn" class="icon-btn" aria-label="Pause or resume" title="Pause (P / Esc)">⏸</button>
+        <button id="restartBtn" class="icon-btn" aria-label="Restart level" title="Restart (R)">↻</button>
+        <button id="soundBtn" class="icon-btn" aria-label="Toggle sound" title="Sound">♫</button>
+      </div>
     </header>
     <section class="game-wrap">
       <canvas id="game" width="960" height="600" aria-label="Coral Anemometer puzzle game"></canvas>
@@ -19,6 +24,10 @@
           <p class="eyebrow" id="panelEyebrow">A BIOLUMINESCENT PUZZLE</p>
           <h2 id="panelTitle">Tune the reef winds.</h2>
           <p id="panelText">Rotate each cup rotor to guide the current. Match every tower gauge to the target to stabilize the shelf.</p>
+          <div class="level-select" id="levelSelect" aria-label="Select stage">
+            <button type="button" class="lvl-btn active" data-level="1">Stage 01 · Shelf</button>
+            <button type="button" class="lvl-btn" data-level="2">Stage 02 · Currents</button>
+          </div>
           <button id="startBtn" class="primary">Dive in <span>→</span></button>
         </div>
       </div>
