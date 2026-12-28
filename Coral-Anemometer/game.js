@@ -1,0 +1,147 @@
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const $ = id => document.getElementById(id);
+  const W = canvas.width, H = canvas.height;
+  const target = 50;
+  let stage = 1, running = false, won = false, moves = 0, sound = false;
+  let rotors = [], towers = [], barriers = [], tiles = [], player = {x:120,y:480};
+  let last = 0, particles = [], message = 'Tune the rotors';
+  const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+  const palette = {cyan:'#61e5d2', coral:'#ff826f', gold:'#ffd27a', ink:'#eaf8f5'};
+  function setup(level) {
+    stage=level; moves=0; won=false; running=true; particles=[];
+    rotors = level===1
+      ? [{x:355,y:290,angle:0,base:34},{x:605,y:290,angle:2,base:28}]
+      : [{x:260,y:230,angle:1,base:22},{x:485,y:365,angle:3,base:18},{x:700,y:220,angle:0,base:20}];
+    towers = level===1
+      ? [{x:160,y:190,value:0},{x:800,y:190,value:0}]
+      : [{x:130,y:160,value:0},{x:480,y:145,value:0},{x:825,y:165,value:0}];
+    barriers = level===1 ? [] : [{x:370,y:220,w:70,h:105,phase:0},{x:625,y:390,w:105,h:55,phase:1}];
+    tiles = level===1 ? [] : Array.from({length:7},(_,i)=>({x:155+i*102,y:480,w:76,h:54,age:-1,cracked:false}));
+    player={x:110,y:485}; message='Click a rotor to turn it'; updateHud();
+    $('levelTag').textContent=`STAGE 0${level} / 02`;
+  }
+  function flowValues(){
+    // Rotor orientation controls how much wind reaches each tower.
+    const vals = towers.map((t,i)=>{
+      let total=0;
+      rotors.forEach((r,j)=>{
+        const dx=t.x-r.x, dy=t.y-r.y;
+        const direction=Math.atan2(dy,dx);
+        const alignment=Math.max(0,Math.cos(direction-r.angle));
+        const distance=Math.hypot(dx,dy);
+        total += r.base*alignment*(stage===1?1.12:1.05)/(1+distance/650);
+      });
+      return Math.round(total*1.45);
+    });
+    return vals;
+  }
+  function updateHud(){
+    const vals=flowValues();
+    $('targetValue').textContent=target;
+    $('movesValue').textContent=moves;
+    $('statusText').textContent=message;
+    $('gauges').innerHTML=vals.map((v,i)=>`<div class="gauge"><span>TOWER 0${i+1}</span><b>${v}</b><em><i style="width:${clamp(v/target*100,0,100)}%"></i></em></div>`).join('');
+  }
+  function checkWin(){
+    const vals=flowValues();
+    if(vals.every(v=>Math.abs(v-target)<=4)){
+      won=true; running=false;
+      $('panelEyebrow').textContent='REEF NETWORK STABILIZED';
+      $('panelTitle').textContent=stage===1?'First current aligned!':'Both shelves are in harmony!';
+      $('panelText').textContent=stage===1?'The two-node anemometer is balanced. The advanced shelf is ready.':'Excellent work. Every wind gauge is synchronized and the reef is stable.';
+      $('startBtn').textContent=stage===1?'Enter stage 2 →':'Play again ↻';
+      $('overlay').classList.remove('hidden');
+    }
+  }
+  function start(){
+    $('overlay').classList.add('hidden');
+    if(won && stage===1) setup(2);
+    else if(won && stage===2) setup(1);
+    else if(!running) setup(stage);
+    last=performance.now(); requestAnimationFrame(loop);
+  }
+  function drawBackground(){
+    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0b3a45');g.addColorStop(1,'#061f2b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    // distant glowing reef silhouettes
+    for(let i=0;i<11;i++){let x=i*100-20;ctx.fillStyle=i%2?'#0c4850':'#0b414b';ctx.beginPath();ctx.moveTo(x,H);ctx.lineTo(x+18,430);ctx.lineTo(x+35,455);ctx.lineTo(x+55,405);ctx.lineTo(x+75,H);ctx.fill();}
+    for(let i=0;i<45;i++){let x=(i*173)%W,y=(i*97)%H;ctx.fillStyle=`rgba(97,229,210,${.08+(i%4)*.025})`;ctx.beginPath();ctx.arc(x,y,1.5+(i%3),0,Math.PI*2);ctx.fill();}
+    ctx.strokeStyle='#2b7c7a55';ctx.lineWidth=1;for(let y=90;y<H;y+=55){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  }
+  function drawRotor(r,i){
+    ctx.save();ctx.translate(r.x,r.y);
+    ctx.strokeStyle='#39777a';ctx.lineWidth=8;ctx.beginPath();ctx.moveTo(0,8);ctx.lineTo(0,54);ctx.stroke();
+    ctx.strokeStyle='#9bc7bd';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,27,0,Math.PI*2);ctx.stroke();
+    ctx.rotate(r.angle);
+    for(let k=0;k<4;k++){ctx.rotate(Math.PI/2);ctx.fillStyle=palette.gold;ctx.beginPath();ctx.ellipse(0,-17,7,15,0,0,Math.PI*2);ctx.fill();}
+    ctx.fillStyle='#fff0b6';ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+    ctx.fillStyle='#a9d5ce';ctx.font='11px DM Mono';ctx.textAlign='center';ctx.fillText(`ROTOR ${i+1}`,r.x,r.y+76);
+    ctx.strokeStyle='#61e5d255';ctx.setLineDash([5,7]);ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x+Math.cos(r.angle)*70,r.y+Math.sin(r.angle)*70);ctx.stroke();ctx.setLineDash([]);
+  }
+  function drawTower(t,i,v){
+    ctx.save();ctx.translate(t.x,t.y);
+    ctx.fillStyle='#1a5960';ctx.fillRect(-18,10,36,75);
+    ctx.fillStyle='#26747a';ctx.beginPath();ctx.moveTo(-27,12);ctx.lineTo(0,-35);ctx.lineTo(27,12);ctx.fill();
+    ctx.strokeStyle='#a1d9cb';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,-4,17,Math.PI,Math.PI*2);ctx.stroke();
+    ctx.fillStyle=palette.cyan;ctx.beginPath();ctx.arc(0,-4,4,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#d7f6eb';ctx.font='bold 12px DM Mono';ctx.textAlign='center';ctx.fillText(String(v),0,106);
+    ctx.fillStyle='#a9d5ce';ctx.font='10px DM Mono';ctx.fillText(`TOWER 0${i+1}`,0,124);ctx.restore();
+  }
+  function drawStageTwo(){
+    tiles.forEach(t=>{
+      if(t.age>=0){const elapsed=(performance.now()-t.age)/1000;if(elapsed>2)t.cracked=true;}
+      ctx.fillStyle=t.cracked?'#12333a':'#16515a';ctx.fillRect(t.x,t.y,t.w,t.h);
+      ctx.strokeStyle=t.cracked?palette.coral:'#438d89';ctx.strokeRect(t.x,t.y,t.w,t.h);
+      if(t.age>=0&&!t.cracked){ctx.strokeStyle=palette.coral;ctx.beginPath();ctx.moveTo(t.x+10,t.y+10);ctx.lineTo(t.x+35,t.y+28);ctx.lineTo(t.x+55,t.y+12);ctx.stroke();}
+    });
+    barriers.forEach((b,i)=>{
+      const active=Math.floor(performance.now()/1800)%2===b.phase;
+      if(active){ctx.fillStyle='#ff826f55';ctx.strokeStyle=palette.coral;ctx.lineWidth=2;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.strokeRect(b.x,b.y,b.w,b.h);
+        ctx.fillStyle='#ffd0c5';ctx.font='10px DM Mono';ctx.textAlign='center';ctx.fillText('TIDE BARRIER',b.x+b.w/2,b.y-8);}
+    });
+    ctx.fillStyle='#ffd27a';ctx.beginPath();ctx.arc(player.x,player.y,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#0b3038';ctx.beginPath();ctx.arc(player.x+4,player.y-3,3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#c3e4da';ctx.font='11px DM Mono';ctx.textAlign='left';ctx.fillText('DIVER',player.x-18,player.y-20);
+  }
+  function render(){
+    drawBackground();
+    // currents connecting towers and rotor network
+    ctx.strokeStyle='#61e5d233';ctx.lineWidth=2;ctx.setLineDash([4,9]);
+    rotors.forEach(r=>towers.forEach(t=>{ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(t.x,t.y);ctx.stroke();}));ctx.setLineDash([]);
+    towers.forEach((t,i)=>drawTower(t,i,flowValues()[i]));
+    rotors.forEach(drawRotor);
+    if(stage===2)drawStageTwo();
+    ctx.fillStyle='#b6d9d0';ctx.font='11px DM Mono';ctx.textAlign='left';ctx.fillText(stage===1?'INTRODUCTORY SHELF · 2-NODE NETWORK':'ADVANCED SHELF · CRUMBLING TILES + TIDE BARRIERS',24,30);
+    ctx.fillStyle='#6d9e9c';ctx.textAlign='right';ctx.fillText('WIND SYNCHRONIZATION ARRAY',W-24,30);
+  }
+  function loop(now){
+    if(!running)return;
+    const dt=Math.min((now-last)/1000,.05);last=now;
+    if(stage===2){
+      const speed=150*dt;
+      if(keys.ArrowLeft||keys.a)player.x-=speed;if(keys.ArrowRight||keys.d)player.x+=speed;
+      if(keys.ArrowUp||keys.w)player.y-=speed;if(keys.ArrowDown||keys.s)player.y+=speed;
+      player.x=clamp(player.x,30,W-30);player.y=clamp(player.y,100,H-35);
+      tiles.forEach(t=>{if(Math.abs(player.x-(t.x+t.w/2))<t.w/2&&Math.abs(player.y-(t.y+t.h/2))<t.h/2&&t.age<0&&!t.cracked)t.age=now;});
+      barriers.forEach(b=>{const active=Math.floor(now/1800)%2===b.phase;if(active&&player.x>b.x-12&&player.x<b.x+b.w+12&&player.y>b.y-12&&player.y<b.y+b.h+12){player.x=110;player.y=485;message='Barrier blocked your route';}});
+    }
+    render();requestAnimationFrame(loop);
+  }
+  const keys={};
+  window.addEventListener('keydown',e=>{
+    keys[e.key]=true;
+    if(e.key.toLowerCase()==='r'){setup(stage);if(running){last=performance.now();requestAnimationFrame(loop);}}
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();
+  });
+  window.addEventListener('keyup',e=>keys[e.key]=false);
+  canvas.addEventListener('click',e=>{
+    if(!running)return;
+    const rect=canvas.getBoundingClientRect(),x=(e.clientX-rect.left)*W/rect.width,y=(e.clientY-rect.top)*H/rect.height;
+    let hit=rotors.find(r=>Math.hypot(r.x-x,r.y-y)<40);
+    if(hit){hit.angle=(hit.angle+Math.PI/4)%(Math.PI*2);moves++;message='Current angle adjusted';updateHud();checkWin();}
+  });
+  $('startBtn').addEventListener('click',start);
+  $('soundBtn').addEventListener('click',()=>{sound=!sound;$('soundBtn').style.color=sound?palette.gold:palette.cyan;});
+  setup(1);render();
+})();

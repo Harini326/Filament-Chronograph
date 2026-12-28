@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>G1669: Coral Anemometer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div><p class="eyebrow">REEF SHELF EXPEDITION · G1669</p><h1>Coral <span>Anemometer</span></h1></div>
+      <div class="top-actions"><span id="levelTag">STAGE 01 / 02</span><button id="soundBtn" class="icon-btn" aria-label="Toggle sound">♫</button></div>
+    </header>
+    <section class="game-wrap">
+      <canvas id="game" width="960" height="600" aria-label="Coral Anemometer puzzle game"></canvas>
+      <div class="overlay" id="overlay">
+        <div class="panel">
+          <p class="eyebrow" id="panelEyebrow">A BIOLUMINESCENT PUZZLE</p>
+          <h2 id="panelTitle">Tune the reef winds.</h2>
+          <p id="panelText">Rotate each cup rotor to guide the current. Match every tower gauge to the target to stabilize the shelf.</p>
+          <button id="startBtn" class="primary">Dive in <span>→</span></button>
+        </div>
+      </div>
+    </section>
+    <section class="hud">
+      <div class="hud-block"><span class="hud-label">TARGET WIND</span><strong id="targetValue">50</strong><small>units</small></div>
+      <div class="gauges" id="gauges"></div>
+      <div class="hud-block right"><span class="hud-label">MOVES</span><strong id="movesValue">—</strong><small id="statusText">Tune the rotors</small></div>
+    </section>
+    <footer>
+      <div class="legend"><span><i class="dot cyan"></i> Active current</span><span><i class="dot coral"></i> Tide barrier</span><span><i class="dot gold"></i> Rotor</span></div>
+      <p>CLICK ROTOR TO TURN · WASD / ARROWS TO MOVE IN STAGE 2 · R RESTART</p>
+    </footer>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
