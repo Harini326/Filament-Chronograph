@@ -111,12 +111,194 @@
     else if(!running) setup(stage);
     last=performance.now(); requestAnimationFrame(loop);
   }
+  function drawCoralShelf(x, y, w, h, glowColor, time) {
+    const pulse = 0.22 + 0.12 * Math.sin(time * 2.1 + x * 0.02);
+    ctx.save();
+    // Bioluminescent under-glow
+    const glow = ctx.createRadialGradient(x + w / 2, y + h * 0.35, 6, x + w / 2, y + h * 0.35, w * 0.72);
+    glow.addColorStop(0, glowColor === 'cyan' ? `rgba(97,229,210,${pulse})` : `rgba(255,130,111,${pulse})`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - w * 0.35, y - h * 0.9, w * 1.7, h * 2.4);
+
+    // Shelf platform body
+    const body = ctx.createLinearGradient(x, y, x, y + h);
+    body.addColorStop(0, '#1c636c');
+    body.addColorStop(0.5, '#0f3f4a');
+    body.addColorStop(1, '#08252f');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, [12, 12, 6, 6]);
+    ctx.fill();
+
+    // Glowing lip highlight
+    ctx.strokeStyle = glowColor === 'cyan' ? 'rgba(97,229,210,0.75)' : 'rgba(255,130,111,0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y + 1);
+    ctx.lineTo(x + w - 10, y + 1);
+    ctx.stroke();
+
+    // Small glowing coral polyps along shelf edge
+    const count = Math.max(3, Math.floor(w / 32));
+    for (let i = 0; i < count; i++) {
+      const px = x + 16 + (i * (w - 32)) / (count - 1);
+      ctx.fillStyle = glowColor === 'cyan' ? palette.cyan : palette.coral;
+      ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 2.8 + i + x);
+      ctx.beginPath();
+      ctx.arc(px, y + 7, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+  function drawBranchCoral(x, y, scale, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(-4, -22); ctx.lineTo(-14, -38);
+    ctx.moveTo(-4, -22); ctx.lineTo(5, -40);
+    ctx.moveTo(0, -12); ctx.lineTo(14, -28); ctx.lineTo(20, -40);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawKelp(time) {
+    kelp.forEach(k => {
+      ctx.save();
+      ctx.strokeStyle = k.color;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(k.x, H);
+      for (let s = 1; s <= k.segs; s++) {
+        const sy = H - (k.h / k.segs) * s;
+        const sway = Math.sin(time * 1.4 + k.phase + s * 0.55) * (s * 2.8);
+        ctx.lineTo(k.x + sway, sy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
   function drawBackground(){
-    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0b3a45');g.addColorStop(1,'#061f2b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-    // distant glowing reef silhouettes
-    for(let i=0;i<11;i++){let x=i*100-20;ctx.fillStyle=i%2?'#0c4850':'#0b414b';ctx.beginPath();ctx.moveTo(x,H);ctx.lineTo(x+18,430);ctx.lineTo(x+35,455);ctx.lineTo(x+55,405);ctx.lineTo(x+75,H);ctx.fill();}
-    for(let i=0;i<45;i++){let x=(i*173)%W,y=(i*97)%H;ctx.fillStyle=`rgba(97,229,210,${.08+(i%4)*.025})`;ctx.beginPath();ctx.arc(x,y,1.5+(i%3),0,Math.PI*2);ctx.fill();}
-    ctx.strokeStyle='#2b7c7a55';ctx.lineWidth=1;for(let y=90;y<H;y+=55){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    const time = performance.now() * 0.001;
+    // Deep ocean vertical gradient
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, palette.upper);
+    g.addColorStop(0.42, palette.mid);
+    g.addColorStop(1, palette.deep);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // Animated caustic sun rays from above
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const rx = 80 + i * 165 + Math.sin(time * 0.35 + i * 1.2) * 32;
+      const rw = 55 + (i % 3) * 28;
+      const ray = ctx.createLinearGradient(rx, 0, rx + 70, H * 0.85);
+      ray.addColorStop(0, 'rgba(97,229,210,0.095)');
+      ray.addColorStop(0.6, 'rgba(97,229,210,0.025)');
+      ray.addColorStop(1, 'rgba(97,229,210,0)');
+      ctx.fillStyle = ray;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx + rw, 0);
+      ctx.lineTo(rx + rw + 95, H * 0.85);
+      ctx.lineTo(rx + 25, H * 0.85);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Far reef ridge silhouettes
+    ctx.fillStyle = '#082c38';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W; x += 60) {
+      const y = 390 + Math.sin(x * 0.011) * 34 + Math.cos(x * 0.024) * 18;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid reef formations
+    for (let i = 0; i < 11; i++) {
+      const x = i * 100 - 20;
+      ctx.fillStyle = i % 2 ? '#0c4850' : '#0a3d47';
+      ctx.beginPath();
+      ctx.moveTo(x, H);
+      ctx.lineTo(x + 18, 435);
+      ctx.lineTo(x + 36, 462);
+      ctx.lineTo(x + 56, 412);
+      ctx.lineTo(x + 78, H);
+      ctx.fill();
+    }
+
+    // Subtle sonar/current depth grid
+    ctx.strokeStyle = 'rgba(43,124,122,0.2)';
+    ctx.lineWidth = 1;
+    for (let y = 90; y < H; y += 55) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Environmental coral branches & swaying kelp
+    drawBranchCoral(150, 560, 1.0, 'rgba(255,130,111,0.35)');
+    drawBranchCoral(795, 565, 1.15, 'rgba(97,229,210,0.28)');
+    drawBranchCoral(480, 575, 0.9, 'rgba(255,210,122,0.24)');
+    drawKelp(time);
+
+    // Foreground seabed ledge
+    ctx.fillStyle = '#06202a';
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, 558);
+    ctx.quadraticCurveTo(240, 540, 480, 560);
+    ctx.quadraticCurveTo(740, 578, W, 548);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing coral shelves beneath towers & key platforms
+    towers.forEach((t, i) => {
+      drawCoralShelf(t.x - 56, t.y + 82, 112, 20, i % 2 === 0 ? 'cyan' : 'coral', time);
+    });
+    drawCoralShelf(24, 546, 150, 22, 'cyan', time);
+    drawCoralShelf(W - 174, 542, 150, 22, 'coral', time);
+
+    // Animated bioluminescent plankton particles
+    particles.forEach(p => {
+      const alpha = 0.25 + 0.35 * Math.sin(time * 2.2 + p.phase);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.hue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+
+    // Animated rising bubbles
+    bubbles.forEach(b => {
+      const bx = b.x + Math.sin(time * 1.6 + b.wobble) * b.amp;
+      ctx.strokeStyle = 'rgba(210,248,245,0.42)';
+      ctx.fillStyle = 'rgba(97,229,210,0.08)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(bx, b.y, b.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Specular glint
+      ctx.fillStyle = 'rgba(234,248,245,0.65)';
+      ctx.beginPath();
+      ctx.arc(bx - b.r * 0.32, b.y - b.r * 0.32, Math.max(0.8, b.r * 0.24), 0, Math.PI * 2);
+      ctx.fill();
+    });
   }
   function drawRotor(r,i){
     ctx.save();ctx.translate(r.x,r.y);
@@ -167,6 +349,7 @@
   function loop(now){
     if(!running)return;
     const dt=Math.min((now-last)/1000,.05);last=now;
+    updateEnvironment(dt);
     if(stage===2){
       const speed=150*dt;
       if(keys.ArrowLeft||keys.a)player.x-=speed;if(keys.ArrowRight||keys.d)player.x+=speed;
